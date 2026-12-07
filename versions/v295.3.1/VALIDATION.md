@@ -11,7 +11,7 @@
 - [x] lostpointercaptureのPointer ID所有権ガード
 - [x] 最終サンプル例外時の共通cleanup経路
 
-GitHub Actions: [CI run](https://github.com/Show928/SVGEditer/actions)
+GitHub Actions: [CI run #47853868157 — syntax and regression tests passed](https://github.com/Show928/SVGEditer/actions/runs/47853868157)
 
 ## 未検証
 
