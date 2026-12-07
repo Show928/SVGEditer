@@ -63,7 +63,7 @@ Keep the three filters: all / recent / favorites, with their accessible tab sema
 <!-- v294.4: test preview DPR clamping, invalid-DPR fallback, and reflected affine acceptance. -->
 <!-- v295 P0: add opt-in bounded profiling for stylus input, preview, geometry worker, and finalization. -->
 <!-- v294.5: compare live SVG preview geometry with final fallback and Worker paths across modern and legacy pen styles. -->
-<meta name="svgstudio-build" content="v295.3"/>
+<meta name="svgstudio-build" content="v295.3.1"/>
 <!-- v53: Crash recovery checkpoints, storage-failure handling, and bounded edit-history memory. -->
 <!-- v108: harden IndexedDB connection lifecycle, isolate recovery fallbacks per project, and guard concurrent document saves. -->
 <!-- v111: preserve divergent cross-tab recovery checkpoints; clear only recovery content that is actually saved. -->
@@ -123,7 +123,7 @@ try {
   document.documentElement.dataset.motion = 'on';
 }
 </script>
-<title>SVG Studio v295.3 — Quality-Preserved Stylus Preview</title>
+<title>SVG Studio v295.3.1 — Quality-Preserved Stylus Preview</title>
 <style>
 :root{
   color-scheme:light;
@@ -4078,7 +4078,7 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
 @media(max-width:520px){.pen-log-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.pen-log-actions .btn{flex:1 1 calc(50% - 6px)}}
 </style>
 </head>
-<body data-svgstudio-build="v295.3">
+<body data-svgstudio-build="v295.3.1">
 <div class="home-app is-projects-home" id="homeApp">
 <header class="home-topbar">
 <div class="home-brand"><div class="brand-mark"><svg aria-hidden="true" viewbox="0 0 24 24"><path d="M5 17.5 12 4l7 13.5H5Z" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.8"></path><path d="M8.2 13.5h7.6" stroke="currentColor" stroke-linecap="round" stroke-width="1.6"></path></svg></div><span class="home-brand-name">SVG Studio</span></div>
@@ -26669,8 +26669,8 @@ body.dark .v71-audit-count.error strong,body.dark .v71-audit-level.error{color:#
 <script id="svgstudio-v208-v209-core-foundation">
 (()=>{
   'use strict';
-  const BUILD='v295.3';
-  const TITLE='SVG Studio v295.3 — Quality-Preserved Stylus Preview';
+  const BUILD='v295.3.1';
+  const TITLE='SVG Studio v295.3.1 — Quality-Preserved Stylus Preview';
   const EXPECTED_WORKSPACES=['basic','pen','shape','path','appearance','structure','layout','numeric','transform'];
   const CORE_APIS=['SVGStudioWorkspaceConsolidationAudit','SVGStudioDocumentEngine','SVGStudioProjectBridge','SVGStudioWorkspaceRegistry','SVGStudioPanels','SVGStudioCanvasViewport','SVGStudioGeometricBoolean','SVGStudioBooleanIntegration','SVGStudioDocumentAudit','SVGStudioProductionPreflight','SVGStudioReleaseReadiness','SVGStudioDiagnostics','SVGStudioFramePriority','SVGStudioPenGeometryWorker','SVGStudioPenPreviewRenderer','SVGStudioFramePriorityMonitor','SVGStudioFramePriorityBenchmark','SVGStudioDeviceAdaptivePen','SVGStudioRealDeviceDiagnostics','SVGStudioStabilityRegressionSuite','SVGStudioWorkerLifecycleDiagnostics','SVGStudioBrowserCompatibilityDiagnostics','SVGStudioRuntimeCompatibilityGate','SVGStudioPreviewParityBenchmark','SVGStudioCrossBrowserReportAggregator','SVGStudioPenLogger'];
   const $=selector=>document.querySelector(selector);
@@ -27013,7 +27013,7 @@ body.dark input[type="search"]{color-scheme:dark}
 <script id="svgstudio-v217-device-large-document-audit">
 (()=>{
   'use strict';
-  const BUILD='v295.3';
+  const BUILD='v295.3.1';
   const $=selector=>document.querySelector(selector);
   let lastReport=null, running=false;
   const waitTurn=()=>new Promise(resolve=>{
