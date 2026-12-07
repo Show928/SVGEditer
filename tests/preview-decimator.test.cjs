@@ -121,7 +121,7 @@ const workerContext = {
   normalizePenPreviewAffine: function normalizePenPreviewAffine() { return null; },
 };
 vm.runInNewContext(
-  `const PEN_PREVIEW_POINT_LIMIT = 2399;\\n${declarations}\\n${workerBuilder}\\nmodule.exports = penPreviewWorkerSource();`,
+  `const PEN_PREVIEW_POINT_LIMIT = 2399;\n${declarations}\n${workerBuilder}\nmodule.exports = penPreviewWorkerSource();`,
   workerContext,
   { filename: 'preview-worker-builder-test.js' },
 );
