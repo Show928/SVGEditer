@@ -62,3 +62,5 @@ jobs:
           for file in /tmp/svgstudio-inline-js/*.js; do
             node --check "$file"
           done
+      - name: Test preview-only point decimator
+        run: node tests/preview-decimator.test.cjs
