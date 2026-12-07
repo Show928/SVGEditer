@@ -87,6 +87,8 @@ const names = [
   'getStrokeCompressorPreviewPoints',
   'flushStrokeCompressor',
   'transitionFreehandLifecycle',
+  'settleWorkerLifecyclePending',
+  'rejectWorkerLifecyclePending',
 ];
 const declarations = names.map(extractFunction).join('\n');
 const context = { module: { exports: {} } };
@@ -136,6 +138,42 @@ assert.match(html, /if\(pointerOperation&&pointerOperation\.pointerId===event\.p
   'lost pointer capture must only cancel the matching active pointer');
 assert.doesNotMatch(html, /if\(op\.kind==='drawFreehand'\)\{cancelFreehandPreview\(\);freehandDraft=null;/,
   'pointercancel must not keep a separate partial freehand cleanup path');
+
+const clearedWorkerTimers = [];
+let resolvedWorkerValue = null;
+let rejectedWorkerError = null;
+const workerPending = new Map([
+  [1, { timer: 101, resolve: value => { resolvedWorkerValue = value; }, reject: error => { rejectedWorkerError = error; } }],
+]);
+assert.equal(api.settleWorkerLifecyclePending(workerPending, 1, { type: 'resolve', value: 'response-ok' }, timer => clearedWorkerTimers.push(timer)), true);
+assert.equal(resolvedWorkerValue, 'response-ok');
+assert.equal(workerPending.size, 0);
+assert.deepEqual(clearedWorkerTimers, [101]);
+assert.equal(api.settleWorkerLifecyclePending(workerPending, 1, { type: 'resolve', value: 'duplicate' }, timer => clearedWorkerTimers.push(timer)), false,
+  'a late duplicate Worker response must not settle twice');
+
+const messageErrorTimers = [];
+const messageErrorReasons = [];
+const messageErrorPending = new Map([
+  [2, { timer: 202, resolve: () => {}, reject: error => messageErrorReasons.push(error.message) }],
+  [3, { timer: 303, resolve: () => {}, reject: error => messageErrorReasons.push(error.message) }],
+]);
+assert.equal(api.rejectWorkerLifecyclePending(messageErrorPending, new Error('Worker message deserialization error'), timer => messageErrorTimers.push(timer)), 2);
+assert.equal(messageErrorPending.size, 0);
+assert.deepEqual(messageErrorTimers, [202, 303]);
+assert.deepEqual(messageErrorReasons, ['Worker message deserialization error', 'Worker message deserialization error']);
+
+const timeoutPending = new Map([[4, { timer: 404, resolve: () => {}, reject: error => { rejectedWorkerError = error; } }]]);
+assert.equal(api.settleWorkerLifecyclePending(timeoutPending, 4, { type: 'reject', error: new Error('Worker request timeout: never') }, timer => clearedWorkerTimers.push(timer)), true);
+assert.equal(timeoutPending.size, 0);
+assert.match(rejectedWorkerError.message, /timeout/);
+
+assert.ok(html.includes("const onMessageError=event=>{rejectAll(new Error('Worker message deserialization error'));};"),
+  'the Worker messageerror event must reject all pending requests');
+assert.ok(html.includes('rejectAll=error=>{rejectWorkerLifecyclePending(pending,error,clearTimeout);};'),
+  'Worker error, messageerror and close must share pending-request cleanup');
+assert.ok(html.includes("settleWorkerLifecyclePending(pending,id,{type:'reject',error:new Error('Worker request timeout: '+type)},clearTimeout)"),
+  'request timeout must use the same one-shot pending settlement helper');
 
 const style = {
   preset: 'gpen', width: 12, pressureSensitivity: 1, speedSensitivity: 0.4,
@@ -269,7 +307,7 @@ new vm.Script(workerSource, { filename: 'svgstudio-pen-preview-worker.js' });
 
 console.log(JSON.stringify({
   ok: true,
-  tests: 18,
+  tests: 20,
   straightSourcePoints: straight.length,
   straightCompressedPoints: straightReduced.length,
   curveSourcePoints: curve.length,
