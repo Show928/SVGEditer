@@ -10,9 +10,38 @@ function extractFunction(name) {
   const marker = 'function ' + name + '(';
   const start = html.indexOf(marker);
   assert.notEqual(start, -1, 'Missing function: ' + name);
-  const bodyStart = html.indexOf('{', start + marker.length);
-  assert.notEqual(bodyStart, -1, 'Missing body: ' + name);
-  let depth = 0, quote = null, escaped = false;
+
+  // Finish parsing parameters before looking for the body brace.
+  let parenDepth = 1;
+  let quote = null;
+  let escaped = false;
+  let closeParen = -1;
+  for (let i = start + marker.length; i < html.length; i += 1) {
+    const ch = html[i];
+    if (quote) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === String.fromCharCode(96)) {
+      quote = ch;
+      continue;
+    }
+    if (ch === '(') parenDepth += 1;
+    else if (ch === ')') {
+      parenDepth -= 1;
+      if (parenDepth === 0) { closeParen = i; break; }
+    }
+  }
+  assert.notEqual(closeParen, -1, 'Unclosed parameter list: ' + name);
+  let bodyStart = closeParen + 1;
+  while (bodyStart < html.length && /\s/.test(html[bodyStart])) bodyStart += 1;
+  assert.equal(html[bodyStart], '{', 'Missing function body: ' + name);
+
+  let depth = 0;
+  quote = null;
+  escaped = false;
   for (let i = bodyStart; i < html.length; i += 1) {
     const ch = html[i];
     if (quote) {
@@ -21,7 +50,10 @@ function extractFunction(name) {
       else if (ch === quote) quote = null;
       continue;
     }
-    if (ch === "'" || ch === '"' || ch === '\`') { quote = ch; continue; }
+    if (ch === "'" || ch === '"' || ch === String.fromCharCode(96)) {
+      quote = ch;
+      continue;
+    }
     if (ch === '{') depth += 1;
     else if (ch === '}') {
       depth -= 1;
