@@ -5,6 +5,17 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 const html = fs.readFileSync('index.html', 'utf8');
+assert.match(html, /<title>SVG Studio v295\\.3 — Quality-Preserved Stylus Preview<\\/title>/,
+  'document title must report the current v295.3 release');
+assert.match(html, /<meta name="svgstudio-build" content="v295\\.3"\\/>/,
+  'build metadata must report v295.3');
+assert.match(html, /<body data-svgstudio-build="v295\\.3">/,
+  'body build metadata must match the release');
+assert.equal((html.match(/const BUILD='v295\\.3';/g) || []).length, 2,
+  'all runtime audits must use the current build identifier');
+assert.match(html, /const TITLE='SVG Studio v295\\.3 — Quality-Preserved Stylus Preview';/,
+  'the core audit title must match document.title');
+
 
 function extractFunction(name) {
   const marker = 'function ' + name + '(';
@@ -219,7 +230,7 @@ new vm.Script(workerSource, { filename: 'svgstudio-pen-preview-worker.js' });
 
 console.log(JSON.stringify({
   ok: true,
-  tests: 16,
+  tests: 17,
   straightSourcePoints: straight.length,
   straightCompressedPoints: straightReduced.length,
   curveSourcePoints: curve.length,
