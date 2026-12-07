@@ -13490,7 +13490,7 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
     freehandPreviewFrame=(window.SVGStudioFramePriority?.requestFrame||requestAnimationFrame)((timestamp)=>{
       freehandPreviewFrame=0;
       if(freehandDraft){
-        penPerformanceProfiler.recordElapsed('inputToPreviewFrame',scheduledAt,{pointCount:freehandDraft.points.length,pointerType:freehandDraft.inputPointerType});
+        penPerformanceProfiler.recordElapsed('inputToPreviewFrame',scheduledAt,{pointCount:freehandDraft.compressor.sourceCount,compressedPointCount:freehandDraft.points.length,pointerType:freehandDraft.inputPointerType});
         penPerformanceProfiler.increment('previewFramesExecuted');
         renderFreehandPreview();
       }else penPerformanceProfiler.increment('previewFramesDiscarded');
@@ -14269,7 +14269,11 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
         const score=strokeCompressionPointError(points[i],start,end,options);
         if(score>worstScore){worstScore=score;worstIndex=i;}
       }
-      if(worstIndex>=0){keep[worstIndex]=1;stack.push([startIndex,worstIndex],[worstIndex,endIndex]);}
+      if(worstIndex>=0){
+        // Preserve local tangent context around a retained feature for the existing smoothing filter.
+        keep[worstIndex]=1;if(worstIndex>startIndex+1)keep[worstIndex-1]=1;if(worstIndex<endIndex-1)keep[worstIndex+1]=1;
+        stack.push([startIndex,worstIndex],[worstIndex,endIndex]);
+      }
     }
     const result=[];for(let i=0;i<points.length;i++)if(keep[i])result.push(points[i]);
     return result;
