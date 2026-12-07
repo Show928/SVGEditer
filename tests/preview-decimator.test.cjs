@@ -161,7 +161,8 @@ const messageErrorPending = new Map([
 assert.equal(api.rejectWorkerLifecyclePending(messageErrorPending, new Error('Worker message deserialization error'), timer => messageErrorTimers.push(timer)), 2);
 assert.equal(messageErrorPending.size, 0);
 assert.deepEqual(messageErrorTimers, [202, 303]);
-assert.ok(messageErrorReasons.every(reason => String(reason).includes('Worker message deserialization error')),\n  'messageerror must reject each pending request with the original failure reason');
+assert.ok(messageErrorReasons.every(reason => String(reason).includes('Worker message deserialization error')),
+  'messageerror must reject each pending request with the original failure reason');
 
 const timeoutPending = new Map([[4, { timer: 404, resolve: () => {}, reject: error => { rejectedWorkerError = error; } }]]);
 assert.equal(api.settleWorkerLifecyclePending(timeoutPending, 4, { type: 'reject', error: new Error('Worker request timeout: never') }, timer => clearedWorkerTimers.push(timer)), true);
