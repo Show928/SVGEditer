@@ -29256,12 +29256,29 @@ html[data-frame-priority="on"] #editorApp .canvas-head{--frame-priority-accent:v
   function setStatus(text,running=false){if(statusNode){statusNode.textContent=text;statusNode.dataset.running=String(running);}}
   function setControls(){if(runButton)runButton.disabled=busy;if(exportButton)exportButton.disabled=busy||!lastReport;}
   function updateBadge(report){if(!badgeNode)return;const fail=report.tests.filter(x=>x.state==='fail').length,warn=report.tests.filter(x=>x.state==='warn').length,pass=report.tests.filter(x=>x.state==='pass').length;badgeNode.textContent=report.overall==='failed'?`失敗 ${fail}`:warn?`合格 ${pass} · 要確認 ${warn}`:`合格 ${pass}`;}
+  function settleWorkerLifecyclePending(pending,id,outcome,clearTimer){
+    const entry=pending?.get?.(id);
+    if(!entry)return false;
+    pending.delete(id);
+    if(entry.timer!==null&&entry.timer!==undefined&&typeof clearTimer==='function')clearTimer(entry.timer);
+    if(outcome?.type==='resolve')entry.resolve(outcome.value);
+    else entry.reject(outcome?.error instanceof Error?outcome.error:new Error(String(outcome?.error||'Worker request failed')));
+    return true;
+  }
+  function rejectWorkerLifecyclePending(pending,error,clearTimer){
+    if(!pending||typeof pending.keys!=='function')return 0;
+    let settled=0;
+    for(const id of [...pending.keys()]){
+      if(settleWorkerLifecyclePending(pending,id,{type:'reject',error},clearTimer))settled++;
+    }
+    return settled;
+  }
   function makeWorker(){
     if(typeof Worker!=='function'||typeof Blob!=='function'||!URL?.createObjectURL)throw new Error('Worker／Blob URL APIが利用できません');
     const blob=new Blob([WORKER_SOURCE],{type:'text/javascript'}),url=URL.createObjectURL(blob);let worker;try{worker=new Worker(url);}catch(error){URL.revokeObjectURL(url);throw error;}const pending=new Map();
     let seq=0,closed=false,errorSeen=null,maxPending=0,createdAt=performance.now(),messageCount=0;
-    const onMessage=event=>{const data=event.data||{},entry=pending.get(data.id);if(!entry)return;pending.delete(data.id);clearTimeout(entry.timer);messageCount++;entry.resolve({data,elapsed:performance.now()-entry.started});};
-    const rejectAll=error=>{for(const [id,entry] of pending){clearTimeout(entry.timer);entry.reject(error);pending.delete(id);}};
+    const onMessage=event=>{const data=event.data||{},entry=pending.get(data.id);if(!entry)return;const result={data,elapsed:performance.now()-entry.started};if(settleWorkerLifecyclePending(pending,data.id,{type:'resolve',value:result},clearTimeout))messageCount++;};
+    const rejectAll=error=>{rejectWorkerLifecyclePending(pending,error,clearTimeout);};
     const onError=event=>{event.preventDefault?.();errorSeen=event.message||'Worker error';rejectAll(new Error(`Worker error: ${errorSeen}`));};
     const onMessageError=event=>{rejectAll(new Error('Worker message deserialization error'));};
     worker.addEventListener('message',onMessage);worker.addEventListener('error',onError);worker.addEventListener('messageerror',onMessageError);
@@ -29271,9 +29288,9 @@ html[data-frame-priority="on"] #editorApp .canvas-head{--frame-priority-accent:v
         if(pending.size>=MAX_BURST)return Promise.reject(new Error('pending request limit exceeded'));
         const id=++seq;
         return new Promise((resolve,reject)=>{
-          const timer=setTimeout(()=>{if(!pending.has(id))return;pending.delete(id);reject(new Error(`Worker request timeout: ${type}`));},timeout);
+          const timer=setTimeout(()=>{settleWorkerLifecyclePending(pending,id,{type:'reject',error:new Error('Worker request timeout: '+type)},clearTimeout);},timeout);
           pending.set(id,{resolve,reject,timer,started:performance.now()});maxPending=Math.max(maxPending,pending.size);
-          try{worker.postMessage({id,type,...extra},transfer);}catch(error){clearTimeout(timer);pending.delete(id);reject(error);}
+          try{worker.postMessage({id,type,...extra},transfer);}catch(error){settleWorkerLifecyclePending(pending,id,{type:'reject',error},clearTimeout);}
         });
       },
       close(reason='closed'){
