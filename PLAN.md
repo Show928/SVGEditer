@@ -139,6 +139,7 @@ v295.3.2 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 - [x] 最終形状が `rawPoints` を使うことのソース回帰検査
 - [x] v295.3.2のtitle / meta / body / runtime audit IDの整合性検査
 - [x] freehand lifecycleの状態遷移・pointercancel委譲・lost-capture所有権ガードの回帰テスト
+- [x] Worker診断pending settlementのmessage／messageerror／timeout／二重応答回帰テスト
 - [x] Worker診断のmessage／messageerror／timeout／closeを一度だけsettleする純粋関数回帰テスト
 
 ### 実機確認が必要な項目
