@@ -29262,7 +29262,7 @@ html[data-frame-priority="on"] #editorApp .canvas-head{--frame-priority-accent:v
     pending.delete(id);
     if(entry.timer!==null&&entry.timer!==undefined&&typeof clearTimer==='function')clearTimer(entry.timer);
     if(outcome?.type==='resolve')entry.resolve(outcome.value);
-    else entry.reject(outcome?.error instanceof Error?outcome.error:new Error(String(outcome?.error||'Worker request failed')));
+    else{const failure=outcome?.error;entry.reject(failure&&typeof failure.message==='string'?failure:new Error(String(failure||'Worker request failed')));}
     return true;
   }
   function rejectWorkerLifecyclePending(pending,error,clearTimer){
