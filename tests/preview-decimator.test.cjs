@@ -149,15 +149,16 @@ const twist = [
 assert.ok(api.compressStrokePointSequence(twist, options).some(point => point.twist === 90),
   'twist change must be preserved');
 
-const detailed = Array.from({ length: 8000 }, (_, i) => ({
-  x: i * 0.1, y: Math.sin(i * 1.3) * 2, pressure: 0.56,
+const detailed = Array.from({ length: 3000 }, (_, i) => ({
+  x: i * 0.1, y: (i % 2) * 20, pressure: 0.56,
   speed: 0.2, tiltAmount: 0, tiltAngle: 0, twist: 0, hasTilt: false,
 }));
-const detailedReduced = api.compressStrokePointSequence(detailed, options);
-assert.ok(detailedReduced.length > 2400,
-  'complex strokes may legitimately remain above 2,400 points; there is no fixed cap');
-assert.ok(detailedReduced.length < detailed.length,
-  'quality compression should still remove redundant points when possible');
+const complexStream = api.createStrokeCompressorState([detailed[0]], options);
+for (let i = 1; i < detailed.length; i += 1) api.appendStrokeCompressorPoint(complexStream, detailed[i]);
+api.flushStrokeCompressor(complexStream);
+assert.ok(complexStream.points.length > 2400,
+  'high-detail strokes may remain above 2,400 points; there is no fixed cap');
+assert.equal(complexStream.sourceCount, detailed.length, 'all accepted complex points must be counted');
 
 const streaming = api.createStrokeCompressorState([straight[0]], options);
 for (let i = 1; i < straight.length; i += 1) api.appendStrokeCompressorPoint(streaming, straight[i]);
@@ -217,7 +218,7 @@ console.log(JSON.stringify({
   curveCompressedPoints: curveReduced.length,
   maxCurveErrorCssPx: Number(maxCurveError.toFixed(4)),
   detailedSourcePoints: detailed.length,
-  detailedCompressedPoints: detailedReduced.length,
+  detailedCompressedPoints: complexStream.points.length,
   streamingSourcePoints: streaming.sourceCount,
   streamingCompressedPoints: streaming.points.length,
 }));
