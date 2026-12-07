@@ -11,7 +11,7 @@
 - [x] messageerror時のpending一括reject
 - [x] timeout時の対象pending reject
 
-CI: [成功したテストrunを確認中](https://github.com/Show928/SVGEditer/actions)
+CI: [成功 run #47855775367](https://github.com/Show928/SVGEditer/actions/runs/47855775367) — inline JS syntax and Worker/stroke regression tests passed
 
 ## 未検証
 
