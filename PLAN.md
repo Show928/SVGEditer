@@ -2,7 +2,7 @@
 
 - 最終更新: 2026-12-08
 - 対象リポジトリ: `Show928/SVGEditer`
-- 現行ビルド: `v295.3`
+- 現行ビルド: `v295.3.1`
 - 正本: リポジトリ直下の `index.html`
 - バージョン保存先: `versions/vX.Y.Z/`
 - 運用: `main` へ直接反映。機能開発ブランチは作成しない。
@@ -11,7 +11,7 @@
 
 ## 1. 現在地
 
-v295.3 では、品質基準型ストローク圧縮をライブプレビュー専用に分離した。確定SVGは圧縮前の採用入力点 `rawPoints` から生成する。
+v295.3.1 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPoints分離を維持し、freehandの終了・キャンセル処理を一元化したパッチ版。確定SVGは圧縮前の採用入力点 `rawPoints` から生成する。
 
 | 領域 | 現在の実装状況 | 残作業 |
 |---|---|---|
@@ -20,7 +20,7 @@ v295.3 では、品質基準型ストローク圧縮をライブプレビュー�
 | 品質圧縮 | 多チャンネル誤差、48点の逐次窓、固定点数上限なし | 全プリセットで表示輪郭と確定輪郭を比較 |
 | 最終SVG | 圧縮前の採用入力点から生成 | 全プリセット・対称描画・消しゴムで視覚比較 |
 | Worker確定処理 | error / messageerror / timeout / lifecycle fallbackを実装 | 実機で異常系と復帰を確認 |
-| キャンセル | lost-capture等の二重処理ガードあり | freehandキャンセルのcleanup経路を一元化 |
+| キャンセル | 状態遷移と共通cleanupを実装、CI回帰テスト成功 | iPad実機でPointer Capture・cancel順序を確認 |
 | 診断 | opt-in Profilerと座標を含めないペンログを実装 | iPadで採取し実測値を記録 |
 | 公開 | `main/index.html` を公開対象として管理 | GitHub Pagesの公開設定・公開URLを確認 |
 
@@ -38,27 +38,34 @@ v295.3 では、品質基準型ストローク圧縮をライブプレビュー�
 
 ### P0 — ペンのキャンセル処理を一元化
 
-**現状の確認**
+<badge>コード実装済み・実機検証待ち</badge>
 
-- `cancelFreehand()` にはProfiler終了、プレビュー予約停止、描画レイヤー消去、ドラフト／履歴破棄、Pointer Capture解放、FramePriority終了がある。
-- 一方、`onPointerCancel()` の `drawFreehand` 分岐はこれらの一部を個別実行しており、共通cleanupを通っていない。
-- `onPointerCaptureLost()` はPointer IDがまだ操作を所有する場合だけキャンセルへ委譲する。通常のpointerup後のlost-captureによる二重処理を避けるガードは存在する。
-- `blur` と `visibilitychange` もアクティブ操作のキャンセルへ接続されている。
+**現状と変更内容**
 
-**実装タスク**
+- `transitionFreehandLifecycle()` を追加し、`active → finalizing → completed/failed` または `active → cancelled` の一方向遷移にした。
+- `onPointerCancel()` のfreehand分岐は、`cancelFreehand()` に委譲する。blur／visibilitychangeも同じPointer Cancel経路を通る。
+- `onPointerCaptureLost()` は対象Pointer IDが操作を所有している場合だけキャンセルする。
+- 共通cleanupは状態遷移を先に確保し、draftとpointer operationを解除してからPointer Captureを解放する。lostpointercaptureの再入を無害化する。
+- cleanupではProfiler終了、preview rAF停止、Worker／SVG preview消去、draft破棄、履歴rollback、Capture解放、FramePriority終了を行う。
+- pointerupの最終サンプル採取・確定準備で例外が発生した場合も、共通cleanupまたは失敗終了経路へ移行する。
+- 非同期確定中は状態が `finalizing` となるため、後着のcancelが確定処理を二重実行しない。
 
-- [ ] freehandの終了状態を `active` / `finalizing` / `completed` / `cancelled` として管理し、終了を一度だけ許可する。
-- [ ] `pointercancel`、`lostpointercapture`、`blur`、`visibilitychange` から同じ冪等cleanupへ合流させる。
-- [ ] cleanupでProfiler終了、preview rAF停止、Worker／SVG preview消去、draft破棄、履歴rollback、Pointer Capture解放、FramePriority終了を一度だけ行う。
-- [ ] Capture解放が再度lostpointercaptureを発生させても、再入・二重終了しないことを確認する。
-- [ ] pointerup後の非同期finalization中に、遅れて届くcancelイベントが確定済みストロークを取り消さないことを確認する。
+**コード実装タスク**
 
-**合格条件**
+- [x] freehandの終了状態を明示し、同じ状態から二度終端遷移できないようにする。
+- [x] `pointercancel`、`lostpointercapture`、`blur`、`visibilitychange` を共通cleanupへ接続する。
+- [x] cleanupを冪等化し、Pointer Capture解放前に操作所有権を解除する。
+- [x] 最終サンプル／確定準備の例外経路を追加する。
+- [x] 状態遷移・二重終了拒否・pointercancel委譲・lost-capture所有権ガードをNode.js回帰テストに追加する。
 
-- どの終了経路でもストロークの最終状態が一つだけになる。
-- Profiler終了、履歴処理、FramePriority終了が重複しない。
-- preview frame、active draft、対象Worker pending、Pointer Captureが残留しない。
-- キャンセル後に新しいペン入力を直ちに開始できる。
+**実機での残り確認**
+
+- [ ] iPadでpointercancel後のlostpointercaptureが連続しても二重終了しないこと。
+- [ ] Capture解放時のlostpointercapture再入、blur、画面非表示を実機で確認する。
+- [ ] キャンセル直後に新しいストロークを開始でき、preview／Profiler／FramePriorityが残留しないこと。
+- [ ] pointerup後の非同期finalization中にタッチや画面切替が発生しても、確定結果・履歴が壊れないこと。
+
+**判定:** コード構造とNode.js回帰テストは通過。実ブラウザのPointer Captureイベント順序、iPad入力・UI状態の検証は未実施のため、P0全体を実機合格とは扱わない。
 
 ### P1 — geometry Workerの異常系・ライフサイクル検証
 
@@ -127,7 +134,8 @@ v295.3 では、品質基準型ストローク圧縮をライブプレビュー�
 - [x] inline JavaScript構文検査
 - [x] 品質圧縮の合成データ回帰テスト
 - [x] 最終形状が `rawPoints` を使うことのソース回帰検査
-- [x] v295.3のtitle / meta / body / runtime audit IDの整合性検査
+- [x] v295.3.1のtitle / meta / body / runtime audit IDの整合性検査
+- [x] freehand lifecycleの状態遷移・pointercancel委譲・lost-capture所有権ガードの回帰テスト
 
 ### 実機確認が必要な項目
 
@@ -142,17 +150,18 @@ v295.3 では、品質基準型ストローク圧縮をライブプレビュー�
 
 ## 6. 次の作業順
 
-1. P0のキャンセルcleanupを一元化し、状態遷移の回帰テストを追加する。
-2. P1のWorker異常系テストを追加する。
+1. P0のiPad実機検証を行い、Pointer Capture・cancel順序・キャンセル後の再描画を確認する。
+2. P1のWorker error／messageerror／timeout／lifecycle復帰を自動テストする。
 3. P2の全プリセット輪郭ラスタ比較を実施する。
-4. iPad実機で入力・キャンセル・長時間描画・保存復元を確認する。
+4. iPad実機で長時間描画・保存復元・Undo/Redoを確認する。
 5. 結果をこの計画と該当バージョンの `VALIDATION.md` に記録する。
-6. 合格後にのみ次版フォルダを作り、ルートの `index.html` を更新する。
+6. 次の機能版へ進む前に未完了の実機検証を明示し、合格した版だけを保存する。
 
 ## 7. バージョン資料
 
 - [v295.2 計画アーカイブ](versions/v295.2/PLAN.md)
 - [v295.3 実装計画](versions/v295.3/PLAN.md)
-- [v295.3 実装記録](versions/v295.3/IMPLEMENTATION.md)
+- [v295.3.1 パッチ計画](versions/v295.3.1/PLAN.md)
+- [v295.3.1 実装記録](versions/v295.3.1/IMPLEMENTATION.md)
 - [v295.3 品質比較](versions/v295.3/COMPARISON.md)
 - [回帰テスト](tests/preview-decimator.test.cjs)
