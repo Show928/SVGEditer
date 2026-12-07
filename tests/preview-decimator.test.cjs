@@ -105,6 +105,31 @@ assert.ok(api.getPreviewPointList(longState).length <= 2400,
 assert.equal(longState.sourceCount, 9000, 'preview compaction must not change the source point count');
 assert.equal(longInput.length, 9000, 'original input array must not be mutated');
 
+const workerStart = html.indexOf('  function penPreviewWorkerSource(){');
+const workerEnd = html.indexOf('  function disablePenPreviewRenderer(', workerStart);
+assert.notEqual(workerStart, -1, 'Missing pen preview worker source builder');
+assert.notEqual(workerEnd, -1, 'Missing end marker for worker source builder');
+const workerBuilder = html.slice(workerStart, workerEnd);
+const workerContext = {
+  module: { exports: {} },
+  clampNumber: (value, min, max, fallback) =>
+    Number.isFinite(Number(value)) ? Math.max(min, Math.min(max, Number(value))) : fallback,
+  fmtPath: value => String(Number(value) || 0),
+  smoothFreehandPoints: function smoothFreehandPoints() { return []; },
+  pencilPathData: function pencilPathData() { return ''; },
+  brushOutlineData: function brushOutlineData() { return ''; },
+  normalizePenPreviewAffine: function normalizePenPreviewAffine() { return null; },
+};
+vm.runInNewContext(
+  `const PEN_PREVIEW_POINT_LIMIT = 2399;\\n${declarations}\\n${workerBuilder}\\nmodule.exports = penPreviewWorkerSource();`,
+  workerContext,
+  { filename: 'preview-worker-builder-test.js' },
+);
+const workerSource = workerContext.module.exports;
+assert.ok(workerSource.includes('previewState=createPreviewPointState'),
+  'Worker source should contain preview-only point decimation');
+new vm.Script(workerSource, { filename: 'svgstudio-pen-preview-worker.js' });
+
 console.log(JSON.stringify({
   ok: true,
   tests: 7,
