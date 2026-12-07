@@ -2,7 +2,7 @@
 
 - 最終更新: 2026-12-08
 - 対象リポジトリ: `Show928/SVGEditer`
-- 現行ビルド: `v295.3.1`
+- 現行ビルド: `v295.3.2`
 - 正本: リポジトリ直下の `index.html`
 - バージョン保存先: `versions/vX.Y.Z/`
 - 運用: `main` へ直接反映。機能開発ブランチは作成しない。
@@ -11,7 +11,7 @@
 
 ## 1. 現在地
 
-v295.3.1 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPoints分離を維持し、freehandの終了・キャンセル処理を一元化したパッチ版。確定SVGは圧縮前の採用入力点 `rawPoints` から生成する。
+v295.3.2 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPoints分離、v295.3.1のfreehand終了・キャンセル統一を維持し、Worker診断のpending要求settlementを一元化したパッチ版。確定SVGは圧縮前の採用入力点 `rawPoints` から生成する。
 
 | 領域 | 現在の実装状況 | 残作業 |
 |---|---|---|
@@ -19,7 +19,7 @@ v295.3.1 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 | プレビュー | OffscreenCanvas Worker とSVG fallbackを用意 | iPad実機で遅延・長時間負荷を測定 |
 | 品質圧縮 | 多チャンネル誤差、48点の逐次窓、固定点数上限なし | 全プリセットで表示輪郭と確定輪郭を比較 |
 | 最終SVG | 圧縮前の採用入力点から生成 | 全プリセット・対称描画・消しゴムで視覚比較 |
-| Worker確定処理 | error / messageerror / timeout / lifecycle fallbackを実装 | 実機で異常系と復帰を確認 |
+| Worker確定処理 | 本番Geometry Workerのerror / messageerror / timeout / lifecycle fallbackを実装。診断Workerはpending settlementを共通化 | 実ブラウザで異常系・復帰・最終形状fallbackを確認 |
 | キャンセル | 状態遷移と共通cleanupを実装、CI回帰テスト成功 | iPad実機でPointer Capture・cancel順序を確認 |
 | 診断 | opt-in Profilerと座標を含めないペンログを実装 | iPadで採取し実測値を記録 |
 | 公開 | `main/index.html` を公開対象として管理 | GitHub Pagesの公開設定・公開URLを確認 |
@@ -71,17 +71,20 @@ v295.3.1 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 
 **実装済みの保護**
 
-- Workerの `error` / `messageerror`、要求timeout、世代番号による古いWorker応答の排除。
-- Worker停止時にpending要求を解決してmain-thread fallbackへ移行する経路。
+- 本番Geometry Workerの `error` / `messageerror` / 12秒timeout処理、Worker世代ガード、pending要求のfallback解決。
 - `visibilitychange`、`freeze`、`resume`、`pagehide`、`pageshow` の状態管理。
+- 診断Workerでは `message` / `messageerror` / timeout / close / postMessage例外が共通settlement関数を使い、pending要求を一度だけ解決する。
+- 診断Workerの共通settlement、二重応答拒否、messageerror一括rejectをNode.js回帰テストで確認。
 
 **追加検証**
 
-- [ ] 正常応答、error、messageerror、12秒timeoutをそれぞれ再現する。
-- [ ] 異常終了直後に別ストロークを描き、古い応答が混入しないことを確認する。
+- [ ] ブラウザ上の診断UIで正常応答、Worker error、messageerror、timeout、close、再生成を実行する。
+- [ ] 本番Geometry Workerの異常終了直後に別ストロークを描き、古い応答が混入しないことを確認する。
 - [ ] 非表示・freezeから復帰した後にWorkerが再利用／再生成できることを確認する。
 - [ ] Worker失敗時と非対応時の最終SVGが、同一の `rawPoints` とスタイルから生成されることを比較する。
 - [ ] プロジェクト切替中に古い確定結果が新しいドキュメントへ追加されないことを確認する。
+
+**境界:** 今回のWorker settlement helperは診断用Workerに適用したもの。本番Geometry Workerの統合動作を変更した、または実ブラウザで故障注入済みとは扱わない。
 
 ### P2 — プレビュー品質・長時間入力の検証
 
@@ -134,8 +137,9 @@ v295.3.1 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 - [x] inline JavaScript構文検査
 - [x] 品質圧縮の合成データ回帰テスト
 - [x] 最終形状が `rawPoints` を使うことのソース回帰検査
-- [x] v295.3.1のtitle / meta / body / runtime audit IDの整合性検査
+- [x] v295.3.2のtitle / meta / body / runtime audit IDの整合性検査
 - [x] freehand lifecycleの状態遷移・pointercancel委譲・lost-capture所有権ガードの回帰テスト
+- [x] Worker診断のmessage／messageerror／timeout／closeを一度だけsettleする純粋関数回帰テスト
 
 ### 実機確認が必要な項目
 
@@ -151,7 +155,7 @@ v295.3.1 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 ## 6. 次の作業順
 
 1. P0のiPad実機検証を行い、Pointer Capture・cancel順序・キャンセル後の再描画を確認する。
-2. P1のWorker error／messageerror／timeout／lifecycle復帰を自動テストする。
+2. P1の診断UIでmessageerrorを含むWorker異常系を実行し、本番Geometry Workerのfallbackと復帰を確認する。
 3. P2の全プリセット輪郭ラスタ比較を実施する。
 4. iPad実機で長時間描画・保存復元・Undo/Redoを確認する。
 5. 結果をこの計画と該当バージョンの `VALIDATION.md` に記録する。
@@ -163,5 +167,7 @@ v295.3.1 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 - [v295.3 実装計画](versions/v295.3/PLAN.md)
 - [v295.3.1 パッチ計画](versions/v295.3.1/PLAN.md)
 - [v295.3.1 実装記録](versions/v295.3.1/IMPLEMENTATION.md)
+- [v295.3.2 パッチ計画](versions/v295.3.2/PLAN.md)
+- [v295.3.2 実装記録](versions/v295.3.2/IMPLEMENTATION.md)
 - [v295.3 品質比較](versions/v295.3/COMPARISON.md)
 - [回帰テスト](tests/preview-decimator.test.cjs)
