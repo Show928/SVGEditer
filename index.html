@@ -13498,6 +13498,12 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
     },'pen-preview');
   }
   function cancelFreehandPreview(){if(freehandPreviewFrame){cancelAnimationFrame(freehandPreviewFrame);freehandPreviewFrame=0;}}
+  function transitionFreehandLifecycle(draft,nextState){
+    const allowed={active:['finalizing','cancelled'],finalizing:['completed','failed'],completed:[],cancelled:[],failed:[]};
+    const current=typeof draft?.lifecycleState==='string'?draft.lifecycleState:'active';
+    if(!Object.prototype.hasOwnProperty.call(allowed,current)||!allowed[current].includes(nextState))return false;
+    draft.lifecycleState=nextState;return true;
+  }
   function smoothSampleChannels(last,sample,style){
     if(!last)return sample;
     const pressureAlpha=1-clampNumber(style.pressureSmoothing,0,.9,.18)*.88;
@@ -13524,7 +13530,7 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
     if(!mapper||!startPoint){penPreviewMetrics.coordinateMapperFailures++;toast('描画座標を取得できませんでした。キャンバス表示を確認してください');return false;}
     const initialSample=freehandSample(event,startPoint),inputPointerType=String(initialSample.inputPointerType||event?.pointerType||'mouse').toLowerCase();
     const pointerTransformKey=getRootPointerTransformKey(),compressionOptions=createStrokeCompressionOptions(penStyle,scale),compressor=createStrokeCompressorState([initialSample],compressionOptions),rawPoints=[initialSample];
-    cancelFreehandPreview();beginHistory();freehandDraft={kind,points:compressor.points,rawPoints,compressor,lastInputPoint:initialSample,style:{...penStyle},inputPointerType,pointerMapper:mapper,pointerTransformKey,screenScale:scale,compressionOptions};
+    cancelFreehandPreview();beginHistory();freehandDraft={kind,points:compressor.points,rawPoints,compressor,lastInputPoint:initialSample,style:{...penStyle},inputPointerType,pointerMapper:mapper,pointerTransformKey,screenScale:scale,compressionOptions,lifecycleState:'active'};
     penPerformanceProfiler.beginStroke({pointerType:inputPointerType,kind});
     if(selectFreehandPreviewRenderer(freehandDraft.inputPointerType)==='worker')penPreviewMetrics.workerPreviewStrokes++;
     window.SVGStudioFramePriority?.recordInputSamples(1);
@@ -14544,16 +14550,45 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
     window.SVGStudioFramePriority?.endInteraction('vector-erase');
   }
   function finishFreehand(){
-    if(!freehandDraft||freehandFinalizePending)return freehandFinalizePromise||Promise.resolve(false);
-    cancelFreehandPreview();clearPenPreviewRenderer();
-    const draft=freehandDraft;flushStrokeCompressor(draft.compressor);
-    // Compression is preview-only: preserve every accepted input point for final SVG geometry and metadata.
-    draft.points=draft.rawPoints.slice();draft.inputPointCount=draft.rawPoints.length;draft.compressedPointCount=draft.compressor.points.length;
-    cancelFreehandPreview();clearPenPreviewRenderer();
+    const draft=freehandDraft;
+    if(!draft)return freehandFinalizePromise||Promise.resolve(false);
+    if(!transitionFreehandLifecycle(draft,'finalizing'))return freehandFinalizePromise||Promise.resolve(false);
+    try{
+      cancelFreehandPreview();clearPenPreviewRenderer();
+      flushStrokeCompressor(draft.compressor);
+      // Compression is preview-only: preserve every accepted input point for final SVG geometry and metadata.
+      draft.points=draft.rawPoints.slice();draft.inputPointCount=draft.rawPoints.length;draft.compressedPointCount=draft.compressor.points.length;
+    }catch(error){
+      if(freehandDraft===draft)freehandDraft=null;
+      if(pointerOperation?.kind==='drawFreehand')pointerOperation=null;
+      cancelFreehandPreview();clearPenPreviewRenderer();clearPendingHistory();
+      transitionFreehandLifecycle(draft,'failed');
+      penPerformanceProfiler.finishStroke('failed',{pointCount:draft.compressor?.sourceCount||0,compressedPointCount:draft.compressor?.points?.length||0});
+      window.SVGStudioFramePriority?.endInteraction('pen-stroke');
+      console.error('[SVG Studio] Pen stroke preparation failed:',error);
+      toast('ペンの確定準備に失敗しました。履歴を保護して描画をキャンセルしました');
+      return Promise.resolve(false);
+    }
     const targetRoot=root,parent=currentLayerContainer();
-    const finalizeToken=penPerformanceProfiler.begin('strokeFinalization',{pointCount:draft.inputPointCount,compressedPointCount:draft.compressedPointCount,pointerType:draft.inputPointerType,kind:draft.kind});
-    const pointSets=symmetryPointSets(draft.points,draft.style);
-    freehandDraft=null;pointerOperation=null;freehandFinalizePending=true;
+    let pointSets,finalizeToken;
+    try{
+      pointSets=symmetryPointSets(draft.points,draft.style);
+      finalizeToken=penPerformanceProfiler.begin('strokeFinalization',{pointCount:draft.inputPointCount,compressedPointCount:draft.compressedPointCount,pointerType:draft.inputPointerType,kind:draft.kind});
+    }catch(error){
+      if(freehandDraft===draft)freehandDraft=null;
+      if(pointerOperation?.kind==='drawFreehand')pointerOperation=null;
+      cancelFreehandPreview();clearPenPreviewRenderer();clearPendingHistory();
+      transitionFreehandLifecycle(draft,'failed');
+      penPerformanceProfiler.finishStroke('failed',{pointCount:draft.inputPointCount,compressedPointCount:draft.compressedPointCount});
+      window.SVGStudioFramePriority?.endInteraction('pen-stroke');
+      console.error('[SVG Studio] Pen stroke setup failed:',error);
+      toast('ペンの確定準備に失敗しました。履歴を保護して描画をキャンセルしました');
+      return Promise.resolve(false);
+    }
+    if(freehandDraft===draft)freehandDraft=null;
+    if(pointerOperation?.kind==='drawFreehand')pointerOperation:null;
+    freehandFinalizePending=true;
+    let finalizationSucceeded=false;
     freehandFinalizePromise=(async()=>{
       try{
         // Keep the frame-priority interaction alive until the final geometry is committed.
@@ -14577,14 +14612,16 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
         commitHistory();setSelected(selectedNode);
         if(workspaceMode==='pen')setTool('鉛筆',{force:true});else setTool('選択',{force:true});
         toast(pointSets.length>1?`対称ストロークを${pointSets.length}本作成しました`:'ペンのベクターパスを作成しました');
+        finalizationSucceeded=true;
         return true;
       }catch(error){
         console.error('[SVG Studio] Pen geometry finalization failed:',error);
         clearPendingHistory();drawSelection();showToolOptions();toast('ペンの確定処理に失敗しました。履歴を保護して描画をキャンセルしました');
         return false;
       }finally{
-        penPerformanceProfiler.end(finalizeToken,{pointCount:draft.points.length,pointerType:draft.inputPointerType,kind:draft.kind});
-        penPerformanceProfiler.finishStroke('completed',{pointCount:draft.inputPointCount,compressedPointCount:draft.compressedPointCount});
+        transitionFreehandLifecycle(draft,finalizationSucceeded?'completed':'failed');
+        penPerformanceProfiler.end(finalizeToken,{pointCount:draft.points.length,pointerType:draft.inputPointerType,kind:draft.kind,outcome:finalizationSucceeded?'completed':'failed'});
+        penPerformanceProfiler.finishStroke(finalizationSucceeded?'completed':'failed',{pointCount:draft.inputPointCount,compressedPointCount:draft.compressedPointCount});
         freehandFinalizePending=false;
         window.SVGStudioFramePriority?.endInteraction('pen-stroke');
         freehandFinalizePromise=null;
@@ -14592,13 +14629,19 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
     })();
     return freehandFinalizePromise;
   }
-  function cancelFreehand(reason='cancelled'){
-    if(!freehandDraft)return;
-    const pointerId=pointerOperation?.kind==='drawFreehand'?pointerOperation.pointerId:null;
-    penPerformanceProfiler.finishStroke(reason,{pointCount:freehandDraft.compressor.sourceCount,compressedPointCount:freehandDraft.compressor.points.length});
-    cancelFreehandPreview();clearPenPreviewRenderer();freehandDraft=null;pointerOperation=null;clearPendingHistory();
-    if(pointerId!==null){try{if(root?.hasPointerCapture?.(pointerId))root.releasePointerCapture(pointerId);}catch(_){}}
-    drawSelection();showToolOptions();window.SVGStudioFramePriority?.endInteraction('pen-stroke');
+  function cancelFreehand(reason='cancelled',options={}){
+    const draft=freehandDraft;
+    if(!draft||!transitionFreehandLifecycle(draft,'cancelled'))return false;
+    const pointerId=options?.pointerId??(pointerOperation?.kind==='drawFreehand'?pointerOperation.pointerId:null);
+    if(freehandDraft===draft)freehandDraft=null;
+    if(pointerOperation?.kind==='drawFreehand'&&(pointerId===null||pointerOperation=~==pointerId))pointerOperation=null;
+    penPerformanceProfiler.finishStroke(reason,{pointCount:draft.compressor?.sourceCount||0,compressedPointCount:draft.compressor?.points?.length||0});
+    cancelFreehandPreview();clearPenPreviewRenderer();clearPendingHistory();
+    if(pointerId!==null&&pointerId!==undefined){try{if(root?.hasPointerCapture?.(pointerId))root.releasePointerCapture(pointerId);}catch(_){}}
+    try{drawSelection();showToolOptions();}
+    catch(error){console.warn('[SVG Studio] Pen cancellation UI refresh failed:',error);}
+    finally{window.SVGStudioFramePriority?.endInteraction('pen-stroke');}
+    return true;
   }
   function auditPenProfileModel(){
     const base=[{x:0,y:0,pressure:.6,speed:0},{x:20,y:0,pressure:.6,speed:.2},{x:40,y:0,pressure:.6,speed:1.4},{x:60,y:0,pressure:.6,speed:.2}];
@@ -16132,7 +16175,7 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
     if(op.kind==='pivot'){drawSelection();renderProperties();return;}
     smartGuides=[];
     if(op.kind==='marquee'){finishMarquee(op,event);return;}
-    if(op.kind==='drawFreehand'){appendFreehandPoint(event,freehandDraft?.pointerMapper?.(event.clientX,event.clientY)||rawRootPoint(event.clientX,event.clientY),{final:true});finishFreehand();return;}
+    if(op.kind==='drawFreehand'){try{appendFreehandPoint(event,freehandDraft?.pointerMapper?.(event.clientX,event.clientY)||rawRootPoint(event.clientX,event.clientY),{final:true});finishFreehand();}catch(error){cancelFreehand('final-sample-error',{pointerId:op.pointerId});console.error('[SVG Studio] Final pen sample failed:',error);toast('最後のペン入力を確定できませんでした。履歴を保護して描画をキャンセルしました');}return;}
     if(op.kind==='vectorErase'){appendVectorErasePoint(event,rawRootPoint(event.clientX,event.clientY),{final:true});finishVectorErase();return;}
     if(op.kind==='penHandle'){drawSelection();showToolOptions();return;}
     if(['pathAnchor','pathIn','pathOut'].includes(op.kind)){commitHistory();refreshPanels();setPathPointSelection(op.selectedPoints||[{subpathIndex:op.subpathIndex,nodeIndex:op.nodeIndex}],{subpathIndex:op.subpathIndex,nodeIndex:op.nodeIndex});drawSelection();showToolOptions();return;}
@@ -16149,7 +16192,7 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
     if(op.kind==='pivot'){numericPivotMode=op.previousMode||'center';numericPivotCustom=op.previousCustom;saveNumericPreferences();drawSelection();return;}
     smartGuides=[];
     if(op.kind==='marquee'){op.rect?.remove();drawSelection();return;}
-    if(op.kind==='drawFreehand'){cancelFreehandPreview();freehandDraft=null;clearPendingHistory();drawSelection();showToolOptions();window.SVGStudioFramePriority?.endInteraction('pen-stroke');return;}
+    if(op.kind==='drawFreehand'){cancelFreehand('pointer-cancel',{pointerId:op.pointerId});return;}
     if(op.kind==='vectorErase'){eraseDraft=null;clearPendingHistory();drawSelection();showToolOptions();window.SVGStudioFramePriority?.endInteraction('vector-erase');return;}
     if(op.kind==='penHandle'){op.anchor.in=op.originalIn||null;op.anchor.out=op.originalOut||null;drawSelection();return;}
     if(['pathAnchor','pathIn','pathOut'].includes(op.kind)){
