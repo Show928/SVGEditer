@@ -86,6 +86,7 @@ const names = [
   'replaceStrokeCompressorLast',
   'getStrokeCompressorPreviewPoints',
   'flushStrokeCompressor',
+  'transitionFreehandLifecycle',
 ];
 const declarations = names.map(extractFunction).join('\n');
 const context = { module: { exports: {} } };
@@ -98,6 +99,44 @@ const extractedProgram = [
 ].join('\n');
 vm.runInNewContext(extractedProgram, context, { filename: 'stroke-compressor-extracted.js' });
 const api = context.module.exports;
+const cancelledDraft = {};
+assert.equal(api.transitionFreehandLifecycle(cancelledDraft, 'cancelled'), true,
+  'an active stroke may be cancelled');
+assert.equal(cancelledDraft.lifecycleState, 'cancelled');
+assert.equal(api.transitionFreehandLifecycle(cancelledDraft, 'cancelled'), false,
+  'a cancelled stroke cannot be terminated twice');
+assert.equal(api.transitionFreehandLifecycle(cancelledDraft, 'finalizing'), false,
+  'a cancelled stroke cannot enter finalization');
+
+const completedDraft = {};
+assert.equal(api.transitionFreehandLifecycle(completedDraft, 'finalizing'), true);
+assert.equal(api.transitionFreehandLifecycle(completedDraft, 'cancelled'), false,
+  'a finalizing stroke cannot be cancelled by a late pointer event');
+assert.equal(api.transitionFreehandLifecycle(completedDraft, 'completed'), true);
+assert.equal(api.transitionFreehandLifecycle(completedDraft, 'failed'), false,
+  'a completed stroke is terminal');
+
+const failedDraft = {};
+assert.equal(api.transitionFreehandLifecycle(failedDraft, 'finalizing'), true);
+assert.equal(api.transitionFreehandLifecycle(failedDraft, 'failed'), true);
+assert.equal(api.transitionFreehandLifecycle(failedDraft, 'completed'), false,
+  'a failed stroke cannot later become completed');
+
+assert.match(html, /lifecycleState:'active'/,
+  'each new freehand draft must start in the active lifecycle state');
+assert.match(html, /cancelFreehand\('pointer-cancel',\{pointerId:op\.pointerId\}\)/,
+  'pointercancel must delegate to the shared freehand cleanup');
+assert.match(html, /if\(!transitionFreehandLifecycle\(draft,'finalizing'\)\)/,
+  'finalization must claim the stroke transition only once');
+assert.match(html, /transitionFreehandLifecycle\(draft,finalizationSucceeded\?'completed':'failed'\)/,
+  'finalization must end in exactly one terminal state');
+assert.match(html, /cancelFreehand\('final-sample-error',\{pointerId:op\.pointerId\}\)/,
+  'a terminal sample failure must release the active stroke through shared cleanup');
+assert.match(html, /if\(pointerOperation&&pointerOperation\.pointerId===event\.pointerId\)onPointerCancel\(event\);/,
+  'lost pointer capture must only cancel the matching active pointer');
+assert.doesNotMatch(html, /if\(op\.kind==='drawFreehand'\)\{cancelFreehandPreview\(\);freehandDraft=null;/,
+  'pointercancel must not keep a separate partial freehand cleanup path');
+
 const style = {
   preset: 'gpen', width: 12, pressureSensitivity: 1, speedSensitivity: 0.4,
   useTilt: true, tiltSensitivity: 0.72,
@@ -230,7 +269,7 @@ new vm.Script(workerSource, { filename: 'svgstudio-pen-preview-worker.js' });
 
 console.log(JSON.stringify({
   ok: true,
-  tests: 17,
+  tests: 18,
   straightSourcePoints: straight.length,
   straightCompressedPoints: straightReduced.length,
   curveSourcePoints: curve.length,
