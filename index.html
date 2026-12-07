@@ -54,13 +54,14 @@ Keep the three filters: all / recent / favorites, with their accessible tab sema
 <!-- v293: keep the dispatched stylus PointerEvent as the terminal sample after coalesced input; unify pen and eraser sampling and add regression checks. -->
 <!-- v294: freeze one root CTM per pointer batch, validate affine transforms, and use SVG-space live preview for physical stylus input. -->
 <!-- v295.1.1: derive root pointer mapping and screen scale from the rendered SVG viewport/viewBox to harden CSS-zoomed iOS WebKit input. -->
+<!-- v295.2: move every live freehand preview to OffscreenCanvas Worker; simplify preview-only points and reuse transforms without dropping committed samples. -->
 <!-- v294.1: share and directly test the renderer-route selector used by live preview. -->
 <!-- v294.2: exercise coordinate mapping through zoom, rotation, shear, reflection, and frozen matrix snapshots. -->
 <!-- v294.3: audit that preview rendering, worker input queuing, and preview metrics share one renderer route. -->
 <!-- v294.4: test preview DPR clamping, invalid-DPR fallback, and reflected affine acceptance. -->
 <!-- v295 P0: add opt-in bounded profiling for stylus input, preview, geometry worker, and finalization. -->
 <!-- v294.5: compare live SVG preview geometry with final fallback and Worker paths across modern and legacy pen styles. -->
-<meta name="svgstudio-build" content="v295.1.1"/>
+<meta name="svgstudio-build" content="v295.2"/>
 <!-- v53: Crash recovery checkpoints, storage-failure handling, and bounded edit-history memory. -->
 <!-- v108: harden IndexedDB connection lifecycle, isolate recovery fallbacks per project, and guard concurrent document saves. -->
 <!-- v111: preserve divergent cross-tab recovery checkpoints; clear only recovery content that is actually saved. -->
@@ -10802,8 +10803,8 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
     const rawDpr=Number(dprValue),dpr=Number.isFinite(rawDpr)?Math.max(.65,Math.min(3,rawDpr)):1;
     return {matrix:normalized,dpr};
   }
-  function shouldUseSvgStylusPreview(pointerType){return String(pointerType||'').toLowerCase()==='pen';}
-  function selectFreehandPreviewRenderer(pointerType){return shouldUseSvgStylusPreview(pointerType)?'svg':'worker';}
+  function shouldUseSvgStylusPreview(){return false;}
+  function selectFreehandPreviewRenderer(pointerType){return 'worker';}
   function runStylusCoordinateHardeningSelfTest(){
     const pointer=runPointerSampleSequenceSelfTest(),mapper=runPointerCoordinateMapperSelfTest();
     const rotated=normalizePenPreviewAffine({a:0,b:1,c:-1,d:0,e:12,f:4},.75);
@@ -10823,12 +10824,12 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
       reflectedPreviewAccepted:Boolean(reflectedPreview&&reflectedPreview.matrix.a===-1),
       singularPreviewRejected:normalizePenPreviewAffine({a:1,b:0,c:0,d:0,e:0,f:0},1)===null,
       invalidPreviewRejected:normalizePenPreviewAffine({a:1,b:0,c:0,d:1,e:NaN,f:0},1)===null,
-      stylusUsesSvgPreview:selectFreehandPreviewRenderer('pen')==='svg',
-      stylusPreviewRouteCaseInsensitive:selectFreehandPreviewRenderer('PEN')==='svg',
-      mouseKeepsWorkerPreview:selectFreehandPreviewRenderer('mouse')==='worker',
-      touchKeepsWorkerPreview:selectFreehandPreviewRenderer('touch')==='worker',
-      livePreviewUsesSharedSelector:renderFreehandPreview.toString().includes("selectFreehandPreviewRenderer(freehandDraft.inputPointerType)==='svg'"),
-      strokeMetricsUseSharedSelector:beginFreehand.toString().includes("selectFreehandPreviewRenderer(freehandDraft.inputPointerType)==='svg'"),
+      stylusUsesWorkerPreview:selectFreehandPreviewRenderer('pen')==='worker',
+      stylusPreviewRouteCaseInsensitive:selectFreehandPreviewRenderer('PEN')==='worker',
+      mouseUsesWorkerPreview:selectFreehandPreviewRenderer('mouse')==='worker',
+      touchUsesWorkerPreview:selectFreehandPreviewRenderer('touch')==='worker',
+      livePreviewDispatchesWorker:renderFreehandPreview.toString().includes('dispatchPenPreviewFrame()'),
+      strokeMetricsUseWorker:beginFreehand.toString().includes('workerPreviewStrokes++'),
       workerQueueUsesSharedSelector:appendFreehandPoint.toString().includes("selectFreehandPreviewRenderer(freehandDraft.inputPointerType)==='worker'"),
       workerUsesNormalizedAffine:workerSource.includes('normalizePenPreviewAffine(data.matrix,data.dpr)'),
       workerPreservesZeroAffineTerms:workerSource.includes('ctx.setTransform(dpr*m.a,dpr*m.b,dpr*m.c,dpr*m.d,dpr*m.e,dpr*m.f)')&&!workerSource.includes('m.a||1')
@@ -13481,10 +13482,7 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
       if(freehandDraft){
         penPerformanceProfiler.recordElapsed('inputToPreviewFrame',scheduledAt,{pointCount:freehandDraft.points.length,pointerType:freehandDraft.inputPointerType});
         penPerformanceProfiler.increment('previewFramesExecuted');
-        if(selectFreehandPreviewRenderer(freehandDraft.inputPointerType)==='svg'){
-          penPerformanceProfiler.increment('stylusPreviewFramesLocalized');
-          renderFreehandPreview();
-        }else drawSelection();
+        renderFreehandPreview();
       }else penPerformanceProfiler.increment('previewFramesDiscarded');
     },'pen-preview');
   }
@@ -14120,8 +14118,92 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
   window.SVGStudioPenPreviewRenderer=Object.freeze({getState:()=>{const values=penPreviewMetrics.inputToWorkerDrawLatencies.slice().sort((a,b)=>a-b);const p95=values.length?values[Math.min(values.length-1,Math.floor((values.length-1)*.95))]:0;return {supported:typeof OffscreenCanvas==='function'&&typeof Worker==='function',available:Boolean(penPreviewWorker&&penPreviewReady),failed:penPreviewFailed,forcedFallback:penPreviewForcedFallback,mode:penPreviewForcedFallback?'svg-forced':penPreviewFailed?'svg-error':penPreviewWorker&&penPreviewReady?'offscreen-worker':'svg-or-not-started',transferred:penPreviewTransferred,pendingRender:penPreviewPendingSeq>0,pendingOperationCount:penPreviewPendingOps.length,pendingAgeMs:penPreviewPendingSeq>0&&penPreviewPendingSince>0?Math.max(0,performance.now()-penPreviewPendingSince):0,visibleContent:penPreviewHasVisibleContent,qualityScale:penPreviewQualityScale,inputToWorkerDrawP95Ms:Number(p95.toFixed(2)),...penPreviewMetrics};},setQualityScale:setPenPreviewQualityScale,forceSvgFallback:forcePenPreviewSvgFallback,canChangeMode:()=>!freehandDraft&&!freehandFinalizePending,clear:clearPenPreviewRenderer,runParityBenchmark:runPenPreviewParityBenchmark,getLastParityReport:()=>penPreviewParityLastResult,paritySelfTest:previewParitySelfTest});
   window.SVGStudioPreviewParityBenchmark=Object.freeze({version:2,run:runPenPreviewParityBenchmark,getLastResult:()=>penPreviewParityLastResult,selfTest:previewParitySelfTest});
 
+  const PEN_PREVIEW_POINT_LIMIT=2400;
+  function previewPointDeviation(point,start,end){
+    const dx=end.x-start.x,dy=end.y-start.y,length=dx*dx+dy*dy;
+    const t=length?Math.max(0,Math.min(1,((point.x-start.x)*dx+(point.y-start.y)*dy)/length)):0;
+    return Math.hypot(point.x-(start.x+dx*t),point.y-(start.y+dy*t));
+  }
+  function previewPointChannelChanged(a,b){
+    if(!a||!b)return true;
+    const pressure=Math.abs((Number(a.pressure)||0)-(Number(b.pressure)||0));
+    const tilt=Math.abs((Number(a.tiltAmount)||0)-(Number(b.tiltAmount)||0));
+    const angleA=Number(a.tiltAngle)||0,angleB=Number(b.tiltAngle)||0;
+    const angle=Math.abs(Math.atan2(Math.sin(angleB-angleA),Math.cos(angleB-angleA)));
+    const speed=Math.abs((Number(a.speed)||0)-(Number(b.speed)||0));
+    const twist=Math.abs((Number(a.twist)||0)-(Number(b.twist)||0));
+    return pressure>=.055||tilt>=.065||angle>=.12||speed>=.32||twist>=8||Boolean(a.hasTilt)!==Boolean(b.hasTilt);
+  }
+  function compactPreviewPointState(state){
+    const source=state.points;
+    if(source.length<=PEN_PREVIEW_POINT_LIMIT)return;
+    const stride=Math.ceil((source.length-1)/(PEN_PREVIEW_POINT_LIMIT-1)),compact=[source[0]];
+    for(let i=stride;i<source.length-1;i+=stride)compact.push(source[i]);
+    const last=source[source.length-1];
+    if(compact[compact.length-1]!==last)compact.push(last);
+    state.points=compact;
+    state.anchor=compact[compact.length-1]||null;
+  }
+  function appendPreviewPoint(state,point){
+    if(!state||!point||!Number.isFinite(point.x)||!Number.isFinite(point.y))return false;
+    state.sourceCount++;
+    if(!state.anchor){state.points.push(point);state.anchor=point;return true;}
+    if(!state.candidate){state.candidate=point;return true;}
+    const candidate=state.candidate;
+    const preserve=previewPointDeviation(candidate,state.anchor,point)>state.tolerance||
+      previewPointChannelChanged(state.anchor,candidate)||
+      previewPointChannelChanged(candidate,point);
+    if(preserve){
+      state.points.push(candidate);
+      state.anchor=candidate;
+      compactPreviewPointState(state);
+    }
+    state.candidate=point;
+    return preserve;
+  }
+  function replacePreviewPoint(state,point){
+    if(!state||!point||!Number.isFinite(point.x)||!Number.isFinite(point.y))return false;
+    if(state.candidate){state.candidate=point;return true;}
+    if(state.points.length){state.points[state.points.length-1]=point;state.anchor=point;return true;}
+    return appendPreviewPoint(state,point);
+  }
+  function createPreviewPointState(points=[],tolerance=.45){
+    const state={points:[],anchor:null,candidate:null,tolerance:Math.max(.001,Math.min(5,Number(tolerance)||.45)),sourceCount:0};
+    for(const point of Array.isArray(points)?points:[])appendPreviewPoint(state,point);
+    return state;
+  }
+  function getPreviewPointList(state){
+    if(!state)return [];
+    return state.candidate?state.points.concat(state.candidate):state.points;
+  }
+  function runPreviewPointDecimatorSelfTest(){
+    const line=Array.from({length:500},(_,i)=>({x:i*.1,y:0,pressure:.5,speed:0,tiltAmount:0,tiltAngle:0,hasTilt:false}));
+    const lineState=createPreviewPointState(line,.45),lineView=getPreviewPointList(lineState);
+    const curve=[{x:0,y:0,pressure:.5},{x:1,y:1,pressure:.5},{x:2,y:0,pressure:.5}];
+    const curveState=createPreviewPointState(curve,.1),curveView=getPreviewPointList(curveState);
+    const pressure=[{x:0,y:0,pressure:.2},{x:1,y:0,pressure:.5},{x:2,y:0,pressure:.9}];
+    const pressureState=createPreviewPointState(pressure,.45),pressureView=getPreviewPointList(pressureState);
+    const tilt=[{x:0,y:0,pressure:.5,tiltAmount:.1,tiltAngle:0,hasTilt:true},{x:1,y:0,pressure:.5,tiltAmount:.5,tiltAngle:.4,hasTilt:true},{x:2,y:0,pressure:.5,tiltAmount:.8,tiltAngle:.8,hasTilt:true}];
+    const tiltState=createPreviewPointState(tilt,.45),tiltView=getPreviewPointList(tiltState);
+    const lastState=createPreviewPointState([{x:0,y:0,pressure:.4}],.45);
+    const replacement={x:0,y:0,pressure:.9};replacePreviewPoint(lastState,replacement);
+    const capInput=Array.from({length:9000},(_,i)=>({x:i*.1,y:(i%2)*.8,pressure:.5,speed:0,tiltAmount:0,tiltAngle:0,hasTilt:false}));
+    const capState=createPreviewPointState(capInput,.005),capView=getPreviewPointList(capState);
+    const checks={
+      straightLineReduced:lineView.length<20&&lineState.sourceCount===500,
+      curveDeviationRetained:curveView.length===3,
+      pressureChangesRetained:pressureView.length===3,
+      tiltChangesRetained:tiltView.length===3,
+      replaceLastReflected:getPreviewPointList(lastState).at(-1)===replacement,
+      displayPointCapApplied:capView.length<=PEN_PREVIEW_POINT_LIMIT+1&&capState.sourceCount===9000,
+      sourceArrayUntouched:line.length===500&&capInput.length===9000
+    };
+    return {ok:Object.values(checks).every(Boolean),checks,lineSourcePoints:line.length,linePreviewPoints:lineView.length,longSourcePoints:capInput.length,longPreviewPoints:capView.length};
+  }
   function symmetryPointSets(points,style){
-    const vb=getViewBox(),origin=currentSymmetryOrigin(),cx=origin.x,cy=origin.y,radial=[1,2,4,6,8,12].includes(Number(style.radial))?Number(style.radial):1;
+    const radial=[1,2,4,6,8,12].includes(Number(style.radial))?Number(style.radial):1;
+    if(radial===1&&!style.symmetryX&&!style.symmetryY)return [points];
+    const vb=getViewBox(),origin=currentSymmetryOrigin(),cx=origin.x,cy=origin.y;
     const transforms=[];for(let r=0;r<radial;r++){
       const angle=2*Math.PI*r/radial,c=Math.cos(angle),si=Math.sin(angle);
       const mirrorX=radial===1&&style.symmetryX,mirrorY=radial===1&&style.symmetryY;
@@ -14137,11 +14219,28 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
     return [...unique.values()].slice(0,24);
   }
   function renderSymmetryGuides(parent=overlay){
-    if(!overlay||!freehandDraft)return;const vb=getViewBox(),origin=currentSymmetryOrigin(),cx=origin.x,cy=origin.y,unit=1/screenScale();
-    const group=document.createElementNS(NS,'g');group.setAttribute('pointer-events','none');group.setAttribute('stroke','#4f78c8');group.setAttribute('stroke-width',1.15*unit);group.setAttribute('stroke-dasharray',`${5*unit} ${4*unit}`);group.setAttribute('opacity','.42');
-    if((Number(freehandDraft.style.radial)||1)===1&&freehandDraft.style.symmetryX){const line=document.createElementNS(NS,'line');line.setAttribute('x1',cx);line.setAttribute('x2',cx);line.setAttribute('y1',vb.y);line.setAttribute('y2',vb.y+vb.height);group.append(line);}
-    if((Number(freehandDraft.style.radial)||1)===1&&freehandDraft.style.symmetryY){const line=document.createElementNS(NS,'line');line.setAttribute('x1',vb.x);line.setAttribute('x2',vb.x+vb.width);line.setAttribute('y1',cy);line.setAttribute('y2',cy);group.append(line);}
-    const count=Number(freehandDraft.style.radial)||1;if(count>1)for(let i=0;i<count;i++){const a=2*Math.PI*i/count,line=document.createElementNS(NS,'line');line.setAttribute('x1',cx);line.setAttribute('y1',cy);line.setAttribute('x2',cx+Math.cos(a)*Math.max(vb.width,vb.height));line.setAttribute('y2',cy+Math.sin(a)*Math.max(vb.width,vb.height));group.append(line);}
+    if(!overlay||!freehandDraft)return;
+    const style=freehandDraft.style,radial=[1,2,4,6,8,12].includes(Number(style.radial))?Number(style.radial):1;
+    const hasSymmetry=radial>1||Boolean(style.symmetryX||style.symmetryY);
+    if(!hasSymmetry){
+      if(parent===overlay)overlay.querySelector(':scope > g[data-svgstudio-pen-preview-guides]')?.remove();
+      return;
+    }
+    let group=null;
+    if(parent===overlay){
+      group=overlay.querySelector(':scope > g[data-svgstudio-pen-preview-guides]');
+      if(group)return;
+    }
+    if(!group){
+      group=document.createElementNS(NS,'g');group.setAttribute('pointer-events','none');
+      if(parent===overlay)group.setAttribute('data-svgstudio-pen-preview-guides','true');
+    }
+    const vb=getViewBox(),origin=currentSymmetryOrigin(),cx=origin.x,cy=origin.y,unit=1/Math.max(.0001,freehandDraft.screenScale||screenScale());
+    group.setAttribute('stroke','#4f78c8');group.setAttribute('stroke-width',1.15*unit);
+    group.setAttribute('stroke-dasharray',`${5*unit} ${4*unit}`);group.setAttribute('opacity','.42');
+    if(radial===1&&style.symmetryX){const line=document.createElementNS(NS,'line');line.setAttribute('x1',cx);line.setAttribute('x2',cx);line.setAttribute('y1',vb.y);line.setAttribute('y2',vb.y+vb.height);group.append(line);}
+    if(radial===1&&style.symmetryY){const line=document.createElementNS(NS,'line');line.setAttribute('x1',vb.x);line.setAttribute('x2',vb.x+vb.width);line.setAttribute('y1',cy);line.setAttribute('y2',cy);group.append(line);}
+    if(radial>1)for(let i=0;i<radial;i++){const a=2*Math.PI*i/radial,line=document.createElementNS(NS,'line');line.setAttribute('x1',cx);line.setAttribute('y1',cy);line.setAttribute('x2',cx+Math.cos(a)*Math.max(vb.width,vb.height));line.setAttribute('y2',cy+Math.sin(a)*Math.max(vb.width,vb.height));group.append(line);}
     parent.append(group);
   }
   function pointToSegmentDistance(p,a,b){const dx=b.x-a.x,dy=b.y-a.y,len=dx*dx+dy*dy;const t=len?Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/len)):0;return Math.hypot(p.x-(a.x+dx*t),p.y-(a.y+dy*t));}
@@ -14488,10 +14587,10 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
       layer.setAttribute('pointer-events','none');
       overlay.append(layer);
     }
-    // Replace only transient stylus preview content; keep the parent overlay intact.
     layer.replaceChildren();
     renderSymmetryGuides(layer);
-    const sets=symmetryPointSets(freehandDraft.points,freehandDraft.style);
+    const previewPoints=getPreviewPointList(freehandDraft.previewPointState);
+    const sets=symmetryPointSets(previewPoints,freehandDraft.style);
     sets.forEach((points,index)=>{
       const node=freehandPathNode({...freehandDraft,points},{metadata:false});
       node.setAttribute('pointer-events','none');
@@ -14505,19 +14604,21 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
     try{
     if(!overlay)return;
     if(freehandDraft){
-      const stylusSvgPreview=selectFreehandPreviewRenderer(freehandDraft.inputPointerType)==='svg';
-      if(stylusSvgPreview){
-        penPreviewMetrics.stylusSvgPreviewFrames++;
-        if(penPreviewCanvas)penPreviewCanvas.style.display='none';
-        renderStylusFreehandPreview();
-      }else{
+      const workerPreview=dispatchPenPreviewFrame();
+      if(workerPreview){
+        penPreviewMetrics.workerPreviewFrames++;
         renderSymmetryGuides();
-        const workerPreview=dispatchPenPreviewFrame();
-        if(!workerPreview){
+        if(penPreviewCanvas)penPreviewCanvas.style.display='block';
+      }else{
+        const workerStarting=Boolean(penPreviewWorker&&!penPreviewReady&&!penPreviewFailed&&!penPreviewForcedFallback);
+        if(workerStarting){
+          if(penPreviewCanvas)penPreviewCanvas.style.display='block';
+          renderSymmetryGuides();
+        }else{
+          penPreviewMetrics.fallbackPreviewFrames++;
           if(penPreviewCanvas)penPreviewCanvas.style.display='none';
-          const sets=symmetryPointSets(freehandDraft.points,freehandDraft.style);
-          sets.forEach((points,index)=>{const node=freehandPathNode({...freehandDraft,points},{metadata:false});node.setAttribute('pointer-events','none');node.setAttribute('opacity',index===0?'.84':'.34');overlay.append(node);});
-        }else if(penPreviewCanvas)penPreviewCanvas.style.display='block';
+          renderStylusFreehandPreview();
+        }
       }
     }else{
       clearPenPreviewRenderer();
