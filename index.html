@@ -13812,7 +13812,7 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
   function penPreviewWorkerSource(){
     return [
       "'use strict';",
-      'const PEN_PREVIEW_POINT_LIMIT=2400;',
+      'const PEN_PREVIEW_POINT_LIMIT=2399;',
       'const penStyle={smoothing:.32,stabilization:.24,nibAngle:45};',
       `const clampNumber=${clampNumber.toString()};`,
       `const fmtPath=${fmtPath.toString()};`,
@@ -14209,7 +14209,7 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
   window.SVGStudioPenPreviewRenderer=Object.freeze({getState:()=>{const values=penPreviewMetrics.inputToWorkerDrawLatencies.slice().sort((a,b)=>a-b);const p95=values.length?values[Math.min(values.length-1,Math.floor((values.length-1)*.95))]:0;return {supported:typeof OffscreenCanvas==='function'&&typeof Worker==='function',available:Boolean(penPreviewWorker&&penPreviewReady),failed:penPreviewFailed,forcedFallback:penPreviewForcedFallback,mode:penPreviewForcedFallback?'svg-forced':penPreviewFailed?'svg-error':penPreviewWorker&&penPreviewReady?'offscreen-worker':'svg-or-not-started',transferred:penPreviewTransferred,pendingRender:penPreviewPendingSeq>0,pendingOperationCount:penPreviewPendingOps.length,pendingAgeMs:penPreviewPendingSeq>0&&penPreviewPendingSince>0?Math.max(0,performance.now()-penPreviewPendingSince):0,visibleContent:penPreviewHasVisibleContent,qualityScale:penPreviewQualityScale,inputToWorkerDrawP95Ms:Number(p95.toFixed(2)),...penPreviewMetrics};},setQualityScale:setPenPreviewQualityScale,forceSvgFallback:forcePenPreviewSvgFallback,canChangeMode:()=>!freehandDraft&&!freehandFinalizePending,clear:clearPenPreviewRenderer,runParityBenchmark:runPenPreviewParityBenchmark,getLastParityReport:()=>penPreviewParityLastResult,paritySelfTest:previewParitySelfTest});
   window.SVGStudioPreviewParityBenchmark=Object.freeze({version:2,run:runPenPreviewParityBenchmark,getLastResult:()=>penPreviewParityLastResult,selfTest:previewParitySelfTest});
 
-  const PEN_PREVIEW_POINT_LIMIT=2400;
+  const PEN_PREVIEW_POINT_LIMIT=2399;
   function previewPointDeviation(point,start,end){
     const dx=end.x-start.x,dy=end.y-start.y,length=dx*dx+dy*dy;
     const t=length?Math.max(0,Math.min(1,((point.x-start.x)*dx+(point.y-start.y)*dy)/length)):0;
