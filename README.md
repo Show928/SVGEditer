@@ -4,9 +4,8 @@ SVG Studio の GitHub Pages 公開用リポジトリです。
 
 ## 現在の構成
 
-- `index.html`: SVG Studio v295.2（PR #1・Draft・実機検証前）
-- `実装計画/v295.2-安定化計画.md`: 終了処理・Worker lifecycleの安定化計画
-- `実装計画/v295.2-ペンプレビュー負荷削減.md`: ペン描画プレビューの負荷削減計画
+- `index.html`: SVG Studio v295.3（PR #2・Draft・実機検証前）
+- `実装計画/v295.3-品質基準型ストローク圧縮実装案.md`: 点数上限なしの品質基準型圧縮計画
 
 ## GitHub Pages
 
@@ -14,4 +13,4 @@ SVG Studio の GitHub Pages 公開用リポジトリです。
 
 Pages の設定が完了すると、公開URLは通常 `https://show928.github.io/SVGEditer/` になります。公開の反映とアクセス確認はまだ完了していません。
 
-v295.2はPR #1のDraftブランチで検証中です。GitHub Actionsの構文・点列簡略化・Workerソース構文テストは成功していますが、iOS実機での描画・消しゴム・Undo/Redo確認前のため、main / Pagesには未反映です。
+v295.3はPR #2のDraftブランチで検証中です。ストローク全体の固定点数上限を廃止し、中心線・筆圧・線幅・傾き・twist・速度の誤差を基準に実データを段階圧縮します。入力サンプル取得と終端サンプル順序は維持します。GitHub Actions成功後もiOS実機での輪郭・筆圧・Undo/Redo確認前のため、main / Pagesには未反映です。

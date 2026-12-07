@@ -7,15 +7,12 @@ const vm = require('node:vm');
 const html = fs.readFileSync('index.html', 'utf8');
 
 function extractFunction(name) {
-  const marker = `function ${name}(`;
+  const marker = \`function \${name}(\`;
   const start = html.indexOf(marker);
-  assert.notEqual(start, -1, `Missing function: ${name}`);
+  assert.notEqual(start, -1, \`Missing function: \${name}\`);
   const bodyStart = html.indexOf('{', start + marker.length);
-  assert.notEqual(bodyStart, -1, `Missing body: ${name}`);
-
-  let depth = 0;
-  let quote = null;
-  let escaped = false;
+  assert.notEqual(bodyStart, -1, \`Missing body: \${name}\`);
+  let depth = 0, quote = null, escaped = false;
   for (let i = bodyStart; i < html.length; i += 1) {
     const ch = html[i];
     if (quote) {
@@ -24,96 +21,144 @@ function extractFunction(name) {
       else if (ch === quote) quote = null;
       continue;
     }
-    if (ch === "'" || ch === '"' || ch === '`') {
-      quote = ch;
-      continue;
-    }
+    if (ch === "'" || ch === '"' || ch === '\`') { quote = ch; continue; }
     if (ch === '{') depth += 1;
     else if (ch === '}') {
       depth -= 1;
       if (depth === 0) return html.slice(start, i + 1);
     }
   }
-  throw new Error(`Unclosed function body: ${name}`);
+  throw new Error(\`Unclosed function body: \${name}\`);
 }
 
 const names = [
-  'previewPointDeviation',
-  'previewPointChannelChanged',
-  'compactPreviewPointState',
-  'appendPreviewPoint',
-  'replacePreviewPoint',
-  'createPreviewPointState',
-  'getPreviewPointList',
+  'strokeCompressionAngleDelta',
+  'strokeCompressionDegreeDelta',
+  'strokeCompressionWidthFactor',
+  'strokeCompressionPointError',
+  'compressStrokePointSequence',
+  'createStrokeCompressionOptions',
+  'createStrokeCompressorState',
+  'appendStrokeCompressorPoint',
+  'replaceStrokeCompressorLast',
+  'getStrokeCompressorPreviewPoints',
+  'flushStrokeCompressor',
 ];
-const declarations = names.map(extractFunction).join('\n');
-const context = {
-  module: { exports: {} },
-  PEN_PREVIEW_POINT_LIMIT: 2399,
-};
+const declarations = names.map(extractFunction).join('\\n');
+const context = { module: { exports: {} } };
 vm.runInNewContext(
-  `const PEN_PREVIEW_POINT_LIMIT = 2399;\n${declarations}\nmodule.exports = {${names.join(',')}};`,
+  \`const STROKE_COMPRESSION_BLOCK_SIZE = 48;
+   const clampNumber = (value, min, max, fallback) => Number.isFinite(Number(value))
+     ? Math.max(min, Math.min(max, Number(value))) : fallback;
+   \${declarations}
+   module.exports = { \${names.join(',')} };\`,
   context,
-  { filename: 'preview-decimator-extracted.js' },
+  { filename: 'stroke-compressor-extracted.js' },
 );
 const api = context.module.exports;
+const style = {
+  preset: 'gpen', width: 12, pressureSensitivity: 1, speedSensitivity: 0.4,
+  useTilt: true, tiltSensitivity: 0.72,
+};
+const options = api.createStrokeCompressionOptions(style, 1);
 
-const straight = Array.from({ length: 500 }, (_, i) => ({
-  x: i * 0.1, y: 0, pressure: 0.5, speed: 0, tiltAmount: 0, tiltAngle: 0, hasTilt: false,
+function pointDistanceToSegment(point, start, end) {
+  const dx = end.x - start.x, dy = end.y - start.y;
+  const lengthSquared = dx * dx + dy * dy;
+  const t = lengthSquared
+    ? Math.max(0, Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared))
+    : 0;
+  return Math.hypot(point.x - (start.x + dx * t), point.y - (start.y + dy * t));
+}
+function pointDistanceToPolyline(point, line) {
+  let best = Infinity;
+  for (let i = 0; i < line.length - 1; i += 1) {
+    best = Math.min(best, pointDistanceToSegment(point, line[i], line[i + 1]));
+  }
+  return line.length === 1 ? Math.hypot(point.x - line[0].x, point.y - line[0].y) : best;
+}
+
+const straight = Array.from({ length: 9000 }, (_, i) => ({
+  x: i * 0.2, y: 0, pressure: 0.56, speed: 0.2,
+  tiltAmount: 0, tiltAngle: 0, twist: 0, hasTilt: false,
 }));
-const straightState = api.createPreviewPointState(straight, 0.45);
-assert.ok(api.getPreviewPointList(straightState).length < 20, 'straight-line preview should compact');
-assert.equal(straightState.sourceCount, 500, 'all source points should still be counted');
+const straightReduced = api.compressStrokePointSequence(straight, options);
+assert.equal(straightReduced.length, 2, 'a straight stroke should reduce to its endpoints');
 
-const curved = [
-  { x: 0, y: 0, pressure: 0.5 },
-  { x: 1, y: 1, pressure: 0.5 },
-  { x: 2, y: 0, pressure: 0.5 },
-];
-assert.equal(api.getPreviewPointList(api.createPreviewPointState(curved, 0.1)).length, 3,
-  'geometric deviation should preserve curved points');
+const curve = Array.from({ length: 121 }, (_, i) => ({
+  x: i * 0.5, y: Math.sin(i / 120 * Math.PI * 2) * 8,
+  pressure: 0.56, speed: 0.2, tiltAmount: 0, tiltAngle: 0, twist: 0, hasTilt: false,
+}));
+const curveReduced = api.compressStrokePointSequence(curve, options);
+assert.ok(curveReduced.length > 2 && curveReduced.length < curve.length, 'smooth curve should be simplified');
+const maxCurveError = Math.max(...curve.map(point => pointDistanceToPolyline(point, curveReduced)));
+assert.ok(maxCurveError <= options.positionToleranceCssPx + 1e-8, \`curve error exceeded tolerance: \${maxCurveError}\`);
 
 const pressure = [
-  { x: 0, y: 0, pressure: 0.2 },
-  { x: 1, y: 0, pressure: 0.5 },
-  { x: 2, y: 0, pressure: 0.9 },
+  { x: 0, y: 0, pressure: 0.56 }, { x: 1, y: 0, pressure: 0.56 },
+  { x: 2, y: 0, pressure: 0.56 }, { x: 3, y: 0, pressure: 0.95 },
+  { x: 4, y: 0, pressure: 0.56 }, { x: 5, y: 0, pressure: 0.56 },
 ];
-assert.equal(api.getPreviewPointList(api.createPreviewPointState(pressure, 0.45)).length, 3,
-  'pressure changes should preserve preview points');
+assert.ok(api.compressStrokePointSequence(pressure, options).some(point => point.pressure === 0.95),
+  'pressure peak must be preserved');
 
 const tilt = [
-  { x: 0, y: 0, pressure: 0.5, tiltAmount: 0.1, tiltAngle: 0, hasTilt: true },
-  { x: 1, y: 0, pressure: 0.5, tiltAmount: 0.5, tiltAngle: 0.4, hasTilt: true },
-  { x: 2, y: 0, pressure: 0.5, tiltAmount: 0.8, tiltAngle: 0.8, hasTilt: true },
+  { x: 0, y: 0, tiltAmount: 0.1, tiltAngle: 0, hasTilt: true },
+  { x: 1, y: 0, tiltAmount: 0.1, tiltAngle: 0, hasTilt: true },
+  { x: 2, y: 0, tiltAmount: 0.8, tiltAngle: 0.7, hasTilt: true },
+  { x: 3, y: 0, tiltAmount: 0.1, tiltAngle: 0, hasTilt: true },
 ];
-assert.equal(api.getPreviewPointList(api.createPreviewPointState(tilt, 0.45)).length, 3,
-  'tilt changes should preserve preview points');
+assert.ok(api.compressStrokePointSequence(tilt, options).some(point => point.tiltAmount === 0.8),
+  'tilt peak must be preserved');
 
-const replaceState = api.createPreviewPointState([{ x: 0, y: 0, pressure: 0.2 }], 0.45);
-const replacement = { x: 0, y: 0, pressure: 0.9 };
-api.replacePreviewPoint(replaceState, replacement);
-assert.equal(api.getPreviewPointList(replaceState).at(-1).pressure, 0.9,
-  'replaceLast should update the preview endpoint');
+const twist = [
+  { x: 0, y: 0, twist: 0 }, { x: 1, y: 0, twist: 0 },
+  { x: 2, y: 0, twist: 90 }, { x: 3, y: 0, twist: 0 },
+];
+assert.ok(api.compressStrokePointSequence(twist, options).some(point => point.twist === 90),
+  'twist change must be preserved');
 
-const longInput = Array.from({ length: 9000 }, (_, i) => ({
-  x: i * 0.1, y: (i % 2) * 0.8, pressure: 0.5, speed: 0,
-  tiltAmount: 0, tiltAngle: 0, hasTilt: false,
+const detailed = Array.from({ length: 8000 }, (_, i) => ({
+  x: i * 0.1, y: Math.sin(i * 1.3) * 2, pressure: 0.56,
+  speed: 0.2, tiltAmount: 0, tiltAngle: 0, twist: 0, hasTilt: false,
 }));
-const longState = api.createPreviewPointState(longInput, 0.005);
-assert.ok(api.getPreviewPointList(longState).length <= 2400,
-  'preview point count must stay within the configured cap plus the live candidate');
-assert.equal(longState.sourceCount, 9000, 'preview compaction must not change the source point count');
-assert.equal(longInput.length, 9000, 'original input array must not be mutated');
+const detailedReduced = api.compressStrokePointSequence(detailed, options);
+assert.ok(detailedReduced.length > 2400,
+  'complex strokes may legitimately remain above 2,400 points; there is no fixed cap');
+assert.ok(detailedReduced.length < detailed.length,
+  'quality compression should still remove redundant points when possible');
+
+const streaming = api.createStrokeCompressorState([straight[0]], options);
+for (let i = 1; i < straight.length; i += 1) api.appendStrokeCompressorPoint(streaming, straight[i]);
+api.flushStrokeCompressor(streaming);
+assert.equal(streaming.sourceCount, straight.length, 'all accepted samples must be counted');
+assert.ok(streaming.points.length < 500, 'block streaming should compress a long straight stroke');
+assert.equal(streaming.pendingPoints.length, 0, 'final flush must empty the pending tail');
+assert.equal(streaming.points.at(-1), straight.at(-1), 'final endpoint must be retained');
+
+const replaceState = api.createStrokeCompressorState([{ x: 0, y: 0, pressure: 0.2 }], options);
+api.appendStrokeCompressorPoint(replaceState, { x: 1, y: 0, pressure: 0.9 });
+api.replaceStrokeCompressorLast(replaceState, { x: 1, y: 0, pressure: 0.8 });
+assert.equal(api.getStrokeCompressorPreviewPoints(replaceState).at(-1).pressure, 0.8,
+  'replaceLast must update the pending endpoint');
+assert.equal(straight.length, 9000, 'source arrays must not be mutated');
+
+assert.doesNotMatch(html, /PEN_PREVIEW_POINT_LIMIT|pts\\.length\\s*>\\s*24000/,
+  'fixed preview and legacy stride point caps must be removed');
+assert.match(html, /flushStrokeCompressor\\(draft\\.compressor\\)/,
+  'finalization must flush the last compression block');
+assert.match(html, /lastInputPoint/,
+  'input spacing must use the last accepted input sample rather than a retained compression anchor');
 
 const workerStart = html.indexOf('  function penPreviewWorkerSource(){');
 const workerEnd = html.indexOf('  function disablePenPreviewRenderer(', workerStart);
-assert.notEqual(workerStart, -1, 'Missing pen preview worker source builder');
-assert.notEqual(workerEnd, -1, 'Missing end marker for worker source builder');
+assert.notEqual(workerStart, -1, 'missing pen preview worker builder');
+assert.notEqual(workerEnd, -1, 'missing end marker for worker source builder');
 const workerBuilder = html.slice(workerStart, workerEnd);
 const workerContext = {
   module: { exports: {} },
-  clampNumber: (value, min, max, fallback) =>
-    Number.isFinite(Number(value)) ? Math.max(min, Math.min(max, Number(value))) : fallback,
+  clampNumber: (value, min, max, fallback) => Number.isFinite(Number(value))
+    ? Math.max(min, Math.min(max, Number(value))) : fallback,
   fmtPath: value => String(Number(value) || 0),
   smoothFreehandPoints: function smoothFreehandPoints() { return []; },
   pencilPathData: function pencilPathData() { return ''; },
@@ -121,19 +166,28 @@ const workerContext = {
   normalizePenPreviewAffine: function normalizePenPreviewAffine() { return null; },
 };
 vm.runInNewContext(
-  `const PEN_PREVIEW_POINT_LIMIT = 2399;\n${declarations}\n${workerBuilder}\nmodule.exports = penPreviewWorkerSource();`,
+  \`const STROKE_COMPRESSION_BLOCK_SIZE = 48;
+   \${declarations}
+   \${workerBuilder}
+   module.exports = penPreviewWorkerSource();\`,
   workerContext,
   { filename: 'preview-worker-builder-test.js' },
 );
 const workerSource = workerContext.module.exports;
-assert.ok(workerSource.includes('previewState=createPreviewPointState'),
-  'Worker source should contain preview-only point decimation');
+assert.ok(workerSource.includes('compressStrokePointSequence'), 'worker source must share the quality compressor');
+assert.ok(!workerSource.includes('PEN_PREVIEW_POINT_LIMIT'), 'worker must not have a display point cap');
 new vm.Script(workerSource, { filename: 'svgstudio-pen-preview-worker.js' });
 
 console.log(JSON.stringify({
   ok: true,
-  tests: 7,
-  straightLinePreviewPoints: api.getPreviewPointList(straightState).length,
-  longSourcePoints: longInput.length,
-  longPreviewPoints: api.getPreviewPointList(longState).length,
+  tests: 12,
+  straightSourcePoints: straight.length,
+  straightCompressedPoints: straightReduced.length,
+  curveSourcePoints: curve.length,
+  curveCompressedPoints: curveReduced.length,
+  maxCurveErrorCssPx: Number(maxCurveError.toFixed(4)),
+  detailedSourcePoints: detailed.length,
+  detailedCompressedPoints: detailedReduced.length,
+  streamingSourcePoints: streaming.sourceCount,
+  streamingCompressedPoints: streaming.points.length,
 }));
