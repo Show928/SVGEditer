@@ -10669,6 +10669,17 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
       return Number.isFinite(mapped.x)&&Number.isFinite(mapped.y)?mapped:null;
     };
   }
+  function createRootToOverlayMatrix(viewport,overlayRect){
+    if(!viewport||!overlayRect)return null;
+    const overlayLeft=Number(overlayRect.left),overlayTop=Number(overlayRect.top);
+    if(!Number.isFinite(overlayLeft)||!Number.isFinite(overlayTop))return null;
+    const matrix={
+      a:viewport.scaleX,b:0,c:0,d:viewport.scaleY,
+      e:viewport.left+viewport.offsetX-overlayLeft-viewport.viewBoxX*viewport.scaleX,
+      f:viewport.top+viewport.offsetY-overlayTop-viewport.viewBoxY*viewport.scaleY
+    };
+    return Object.values(matrix).every(Number.isFinite)?matrix:null;
+  }
   function getRootViewportTransform(svg=root){
     if(!svg)return null;
     try{
@@ -10753,10 +10764,13 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
     const nonUniformMapper=createClientToRootViewportMapper(nonUniformViewport);
     const nonUniformPoint=nonUniformMapper?.(1000,500);
     const nonUniformRoundTrip=Boolean(nonUniformPoint&&Math.abs(nonUniformPoint.x-500)<1e-8&&Math.abs(nonUniformPoint.y-125)<1e-8&&Math.abs((nonUniformViewport?.screenScale||0)-Math.sqrt(8))<1e-8);
+    const workerOverlayMatrix=createRootToOverlayMatrix(cssZoomViewport,{left:30,top:90});
+    const workerOverlayRoundTrip=Boolean(workerOverlayMatrix&&workerOverlayMatrix.a===50&&workerOverlayMatrix.d===50&&workerOverlayMatrix.e===10&&workerOverlayMatrix.f===-20);
     const checks={
       cssAncestorZoomRoundTrip:cssZoomRoundTrip,
       viewBoxLetterboxRoundTrip:letterboxRoundTrip,
       preserveAspectRatioNoneRoundTrip:nonUniformRoundTrip,
+      workerPreviewUsesRenderedViewport:workerOverlayRoundTrip,
       identityRoundTrip:Boolean(identityCase?.ok),
       zoomOutRoundTrip:Boolean(zoomOutCase?.ok),
       zoomInRoundTrip:Boolean(zoomInCase?.ok),
@@ -13841,11 +13855,18 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
   }
   function getPenPreviewTransform(){
     if(!penPreviewCanvas||!root)return null;
-    let rect,matrix;try{rect=penPreviewCanvas.getBoundingClientRect();matrix=root.getScreenCTM?.();}catch(_){return null;}
-    if(!matrix||!Number.isFinite(rect?.left)||!Number.isFinite(rect?.top)||!Number.isFinite(rect?.width)||!Number.isFinite(rect?.height)||rect.width<=0||rect.height<=0)return null;
+    let rect;try{rect=penPreviewCanvas.getBoundingClientRect();}catch(_){return null;}
+    if(!Number.isFinite(rect?.left)||!Number.isFinite(rect?.top)||!Number.isFinite(rect?.width)||!Number.isFinite(rect?.height)||rect.width<=0||rect.height<=0)return null;
     const deviceDpr=Math.max(1,Math.min(3,Number(window.devicePixelRatio)||1));
     const requestedDpr=Math.max(.65,Math.min(3,deviceDpr*penPreviewQualityScale));
-    const affine=normalizePenPreviewAffine({a:matrix.a,b:matrix.b,c:matrix.c,d:matrix.d,e:matrix.e-rect.left,f:matrix.f-rect.top},requestedDpr);
+    const viewport=getRootViewportTransform();
+    let matrix=createRootToOverlayMatrix(viewport,rect);
+    if(!matrix){
+      let ctm=null;try{ctm=root.getScreenCTM?.();}catch(_){}
+      if(ctm)matrix={a:ctm.a,b:ctm.b,c:ctm.c,d:ctm.d,e:ctm.e-rect.left,f:ctm.f-rect.top};
+    }
+    if(!matrix)return null;
+    const affine=normalizePenPreviewAffine(matrix,requestedDpr);
     if(!affine)return null;
     const {dpr,matrix:transformMatrix}=affine,width=Math.max(1,Math.round(rect.width*dpr)),height=Math.max(1,Math.round(rect.height*dpr));
     const values=[transformMatrix.a,transformMatrix.b,transformMatrix.c,transformMatrix.d,transformMatrix.e,transformMatrix.f];
