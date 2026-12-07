@@ -14586,7 +14586,7 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
       return Promise.resolve(false);
     }
     if(freehandDraft===draft)freehandDraft=null;
-    if(pointerOperation?.kind==='drawFreehand')pointerOperation:null;
+    if(pointerOperation?.kind==='drawFreehand')pointerOperation=null;
     freehandFinalizePending=true;
     let finalizationSucceeded=false;
     freehandFinalizePromise=(async()=>{
@@ -14634,7 +14634,7 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
     if(!draft||!transitionFreehandLifecycle(draft,'cancelled'))return false;
     const pointerId=options?.pointerId??(pointerOperation?.kind==='drawFreehand'?pointerOperation.pointerId:null);
     if(freehandDraft===draft)freehandDraft=null;
-    if(pointerOperation?.kind==='drawFreehand'&&(pointerId===null||pointerOperation=~==pointerId))pointerOperation=null;
+    if(pointerOperation?.kind==='drawFreehand'&&(pointerId===null||pointerOperation.pointerId===pointerId))pointerOperation=null;
     penPerformanceProfiler.finishStroke(reason,{pointCount:draft.compressor?.sourceCount||0,compressedPointCount:draft.compressor?.points?.length||0});
     cancelFreehandPreview();clearPenPreviewRenderer();clearPendingHistory();
     if(pointerId!==null&&pointerId!==undefined){try{if(root?.hasPointerCapture?.(pointerId))root.releasePointerCapture(pointerId);}catch(_){}}
