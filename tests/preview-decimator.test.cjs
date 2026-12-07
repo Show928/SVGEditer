@@ -49,10 +49,10 @@ const names = [
 const declarations = names.map(extractFunction).join('\n');
 const context = {
   module: { exports: {} },
-  PEN_PREVIEW_POINT_LIMIT: 2400,
+  PEN_PREVIEW_POINT_LIMIT: 2399,
 };
 vm.runInNewContext(
-  `const PEN_PREVIEW_POINT_LIMIT = 2400;\n${declarations}\nmodule.exports = {${names.join(',')}};`,
+  `const PEN_PREVIEW_POINT_LIMIT = 2399;\n${declarations}\nmodule.exports = {${names.join(',')}};`,
   context,
   { filename: 'preview-decimator-extracted.js' },
 );
@@ -100,7 +100,7 @@ const longInput = Array.from({ length: 9000 }, (_, i) => ({
   tiltAmount: 0, tiltAngle: 0, hasTilt: false,
 }));
 const longState = api.createPreviewPointState(longInput, 0.005);
-assert.ok(api.getPreviewPointList(longState).length <= 2401,
+assert.ok(api.getPreviewPointList(longState).length <= 2400,
   'preview point count must stay within the configured cap plus the live candidate');
 assert.equal(longState.sourceCount, 9000, 'preview compaction must not change the source point count');
 assert.equal(longInput.length, 9000, 'original input array must not be mutated');
