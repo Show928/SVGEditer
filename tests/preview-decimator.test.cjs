@@ -7,17 +7,17 @@ const vm = require('node:vm');
 const html = fs.readFileSync('index.html', 'utf8');
 
 function extractFunction(name) {
-  const marker = \`function \${name}(\`;
+  const marker = 'function ' + name + '(';
   const start = html.indexOf(marker);
-  assert.notEqual(start, -1, \`Missing function: \${name}\`);
+  assert.notEqual(start, -1, 'Missing function: ' + name);
   const bodyStart = html.indexOf('{', start + marker.length);
-  assert.notEqual(bodyStart, -1, \`Missing body: \${name}\`);
+  assert.notEqual(bodyStart, -1, 'Missing body: ' + name);
   let depth = 0, quote = null, escaped = false;
   for (let i = bodyStart; i < html.length; i += 1) {
     const ch = html[i];
     if (quote) {
       if (escaped) escaped = false;
-      else if (ch === '\\\\') escaped = true;
+      else if (ch === '\\') escaped = true;
       else if (ch === quote) quote = null;
       continue;
     }
@@ -28,7 +28,7 @@ function extractFunction(name) {
       if (depth === 0) return html.slice(start, i + 1);
     }
   }
-  throw new Error(\`Unclosed function body: \${name}\`);
+  throw new Error('Unclosed function body: ' + name);
 }
 
 const names = [
@@ -44,17 +44,16 @@ const names = [
   'getStrokeCompressorPreviewPoints',
   'flushStrokeCompressor',
 ];
-const declarations = names.map(extractFunction).join('\\n');
+const declarations = names.map(extractFunction).join('\n');
 const context = { module: { exports: {} } };
-vm.runInNewContext(
-  \`const STROKE_COMPRESSION_BLOCK_SIZE = 48;
-   const clampNumber = (value, min, max, fallback) => Number.isFinite(Number(value))
-     ? Math.max(min, Math.min(max, Number(value))) : fallback;
-   \${declarations}
-   module.exports = { \${names.join(',')} };\`,
-  context,
-  { filename: 'stroke-compressor-extracted.js' },
-);
+const extractedProgram = [
+  'const STROKE_COMPRESSION_BLOCK_SIZE = 48;',
+  'const clampNumber = (value, min, max, fallback) => Number.isFinite(Number(value))',
+  '  ? Math.max(min, Math.min(max, Number(value))) : fallback;',
+  declarations,
+  'module.exports = { ' + names.join(',') + ' };',
+].join('\n');
+vm.runInNewContext(extractedProgram, context, { filename: 'stroke-compressor-extracted.js' });
 const api = context.module.exports;
 const style = {
   preset: 'gpen', width: 12, pressureSensitivity: 1, speedSensitivity: 0.4,
@@ -91,8 +90,8 @@ const curve = Array.from({ length: 121 }, (_, i) => ({
 }));
 const curveReduced = api.compressStrokePointSequence(curve, options);
 assert.ok(curveReduced.length > 2 && curveReduced.length < curve.length, 'smooth curve should be simplified');
-const maxCurveError = Math.max(...curve.map(point => pointDistanceToPolyline(point, curveReduced)));
-assert.ok(maxCurveError <= options.positionToleranceCssPx + 1e-8, \`curve error exceeded tolerance: \${maxCurveError}\`);
+const maxCurveError = Math.max.apply(null, curve.map(point => pointDistanceToPolyline(point, curveReduced)));
+assert.ok(maxCurveError <= options.positionToleranceCssPx + 1e-8, 'curve error exceeded tolerance: ' + maxCurveError);
 
 const pressure = [
   { x: 0, y: 0, pressure: 0.56 }, { x: 1, y: 0, pressure: 0.56 },
@@ -143,9 +142,9 @@ assert.equal(api.getStrokeCompressorPreviewPoints(replaceState).at(-1).pressure,
   'replaceLast must update the pending endpoint');
 assert.equal(straight.length, 9000, 'source arrays must not be mutated');
 
-assert.doesNotMatch(html, /PEN_PREVIEW_POINT_LIMIT|pts\\.length\\s*>\\s*24000/,
+assert.doesNotMatch(html, /PEN_PREVIEW_POINT_LIMIT|pts\.length\s*>\s*24000/,
   'fixed preview and legacy stride point caps must be removed');
-assert.match(html, /flushStrokeCompressor\\(draft\\.compressor\\)/,
+assert.match(html, /flushStrokeCompressor\(draft\.compressor\)/,
   'finalization must flush the last compression block');
 assert.match(html, /lastInputPoint/,
   'input spacing must use the last accepted input sample rather than a retained compression anchor');
@@ -165,14 +164,13 @@ const workerContext = {
   brushOutlineData: function brushOutlineData() { return ''; },
   normalizePenPreviewAffine: function normalizePenPreviewAffine() { return null; },
 };
-vm.runInNewContext(
-  \`const STROKE_COMPRESSION_BLOCK_SIZE = 48;
-   \${declarations}
-   \${workerBuilder}
-   module.exports = penPreviewWorkerSource();\`,
-  workerContext,
-  { filename: 'preview-worker-builder-test.js' },
-);
+const workerBuilderProgram = [
+  'const STROKE_COMPRESSION_BLOCK_SIZE = 48;',
+  declarations,
+  workerBuilder,
+  'module.exports = penPreviewWorkerSource();',
+].join('\n');
+vm.runInNewContext(workerBuilderProgram, workerContext, { filename: 'preview-worker-builder-test.js' });
 const workerSource = workerContext.module.exports;
 assert.ok(workerSource.includes('compressStrokePointSequence'), 'worker source must share the quality compressor');
 assert.ok(!workerSource.includes('PEN_PREVIEW_POINT_LIMIT'), 'worker must not have a display point cap');
