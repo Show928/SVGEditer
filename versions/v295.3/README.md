@@ -5,6 +5,7 @@
 ## ファイル
 
 - `index.html`: v295.3 のアプリ本体スナップショット
+- `PLAN.md`: v295.3固有の実装・受け入れ計画
 - `IMPLEMENTATION.md`: 実装仕様と検証状況
 - `COMPARISON.md`: 旧設計・旧Draft実装との比較
 
