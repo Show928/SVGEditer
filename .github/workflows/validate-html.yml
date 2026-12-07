@@ -62,3 +62,5 @@ jobs:
           for file in /tmp/svgstudio-inline-js/*.js; do
             node --check "$file"
           done
+      - name: Run v295.3 stroke compression regression tests
+        run: node tests/preview-decimator.test.cjs
