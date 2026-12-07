@@ -10697,6 +10697,16 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
     let matrix=null;try{matrix=svg?.getScreenCTM?.();}catch(_){}
     return createClientToRootMapper(matrix);
   }
+  function getRootPointerTransformKey(svg=root){
+    const viewport=getRootViewportTransform(svg);
+    if(viewport){
+      return [viewport.left,viewport.top,viewport.width,viewport.height,viewport.viewBoxX,viewport.viewBoxY,viewport.scaleX,viewport.scaleY,viewport.offsetX,viewport.offsetY]
+        .map(value=>Number(value).toFixed(5)).join('|');
+    }
+    let matrix=null;try{matrix=svg?.getScreenCTM?.();}catch(_){}
+    if(!matrix)return '';
+    return [matrix.a,matrix.b,matrix.c,matrix.d,matrix.e,matrix.f].map(value=>Number(value).toFixed(5)).join('|');
+  }
   function runPointerCoordinateMapperSelfTest(){
     const sourcePoints=[{x:17.25,y:-9.5},{x:0,y:0},{x:-240.125,y:86.75},{x:1024.5,y:-768.25}];
     const matrixCases=[
@@ -10803,7 +10813,6 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
     const rawDpr=Number(dprValue),dpr=Number.isFinite(rawDpr)?Math.max(.65,Math.min(3,rawDpr)):1;
     return {matrix:normalized,dpr};
   }
-  function shouldUseSvgStylusPreview(){return false;}
   function selectFreehandPreviewRenderer(pointerType){return 'worker';}
   function runStylusCoordinateHardeningSelfTest(){
     const pointer=runPointerSampleSequenceSelfTest(),mapper=runPointerCoordinateMapperSelfTest();
@@ -13512,8 +13521,8 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
     const mapper=createRootPointerMapper(),scale=clampNumber(screenScale(),.02,10000,1),startPoint=mapper?.(event?.clientX,event?.clientY);
     if(!mapper||!startPoint){penPreviewMetrics.coordinateMapperFailures++;toast('描画座標を取得できませんでした。キャンバス表示を確認してください');return false;}
     const initialSample=freehandSample(event,startPoint),inputPointerType=String(initialSample.inputPointerType||event?.pointerType||'mouse').toLowerCase();
-    const previewTolerance=Math.max(.001,Math.min(5,.45/scale));
-    cancelFreehandPreview();beginHistory();freehandDraft={kind,points:[initialSample],style:{...penStyle},inputPointerType,pointerMapper:mapper,screenScale:scale,previewTolerance,previewPointState:createPreviewPointState([initialSample],previewTolerance)};
+    const previewTolerance=Math.max(.001,Math.min(5,.45/scale)),pointerTransformKey=getRootPointerTransformKey();
+    cancelFreehandPreview();beginHistory();freehandDraft={kind,points:[initialSample],style:{...penStyle},inputPointerType,pointerMapper:mapper,pointerTransformKey,screenScale:scale,previewTolerance,previewPointState:createPreviewPointState([initialSample],previewTolerance)};
     penPerformanceProfiler.beginStroke({pointerType:inputPointerType,kind});
     if(selectFreehandPreviewRenderer(freehandDraft.inputPointerType)==='worker')penPreviewMetrics.workerPreviewStrokes++;
     window.SVGStudioFramePriority?.recordInputSamples(1);
@@ -13919,7 +13928,16 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
   }
   function ensurePenPreviewRenderer(artboard=document.getElementById('artboard')){
     if(!artboard)return false;
-    const markPreviewTransformDirty=()=>{if(freehandDraft){penPreviewDrawDirty=true;scheduleFreehandPreview();}};
+    const markPreviewTransformDirty=()=>{
+      if(!freehandDraft)return;
+      const nextTransformKey=getRootPointerTransformKey();
+      if(freehandDraft.pointerTransformKey&&nextTransformKey&&nextTransformKey!==freehandDraft.pointerTransformKey){
+        cancelFreehand('viewport-changed');
+        toast('画面サイズまたは表示倍率が変わったため、描画をキャンセルしました。続けて描き直してください');
+        return;
+      }
+      penPreviewDrawDirty=true;scheduleFreehandPreview();
+    };
     if(!penPreviewResizeBound){window.addEventListener('resize',markPreviewTransformDirty,{passive:true});window.addEventListener('orientationchange',markPreviewTransformDirty,{passive:true});penPreviewResizeBound=true;}
     if(!penPreviewResizeObserver&&typeof ResizeObserver==='function'){penPreviewResizeObserver=new ResizeObserver(markPreviewTransformDirty);penPreviewResizeObserver.observe(artboard);}
     if(penPreviewWorker&&penPreviewCanvas?.isConnected)return true;
@@ -14543,7 +14561,14 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
     })();
     return freehandFinalizePromise;
   }
-  function cancelFreehand(){if(!freehandDraft)return;penPerformanceProfiler.finishStroke('cancelled',{pointCount:freehandDraft.points.length});cancelFreehandPreview();clearPenPreviewRenderer();freehandDraft=null;pointerOperation=null;clearPendingHistory();drawSelection();showToolOptions();window.SVGStudioFramePriority?.endInteraction('pen-stroke');}
+  function cancelFreehand(reason='cancelled'){
+    if(!freehandDraft)return;
+    const pointerId=pointerOperation?.kind==='drawFreehand'?pointerOperation.pointerId:null;
+    penPerformanceProfiler.finishStroke(reason,{pointCount:freehandDraft.points.length});
+    cancelFreehandPreview();clearPenPreviewRenderer();freehandDraft=null;pointerOperation=null;clearPendingHistory();
+    if(pointerId!==null){try{if(root?.hasPointerCapture?.(pointerId))root.releasePointerCapture(pointerId);}catch(_){}}
+    drawSelection();showToolOptions();window.SVGStudioFramePriority?.endInteraction('pen-stroke');
+  }
   function auditPenProfileModel(){
     const base=[{x:0,y:0,pressure:.6,speed:0},{x:20,y:0,pressure:.6,speed:.2},{x:40,y:0,pressure:.6,speed:1.4},{x:60,y:0,pressure:.6,speed:.2}];
     const make=(overrides={})=>brushOutlineData(base,10,0,{preset:'gpen',pressureCurve:1,pressureSensitivity:1,speedSensitivity:0,speedCurve:1,taperStart:0,taperEnd:0,taperStartLength:.15,taperEndLength:.2,...overrides});
