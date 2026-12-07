@@ -53,13 +53,14 @@ Keep the three filters: all / recent / favorites, with their accessible tab sema
 <!-- v292: preserve modern brush pressure, speed, taper and tilt rendering when precision erasing splits vector strokes. -->
 <!-- v293: keep the dispatched stylus PointerEvent as the terminal sample after coalesced input; unify pen and eraser sampling and add regression checks. -->
 <!-- v294: freeze one root CTM per pointer batch, validate affine transforms, and use SVG-space live preview for physical stylus input. -->
+<!-- v295.1.1: derive root pointer mapping and screen scale from the rendered SVG viewport/viewBox to harden CSS-zoomed iOS WebKit input. -->
 <!-- v294.1: share and directly test the renderer-route selector used by live preview. -->
 <!-- v294.2: exercise coordinate mapping through zoom, rotation, shear, reflection, and frozen matrix snapshots. -->
 <!-- v294.3: audit that preview rendering, worker input queuing, and preview metrics share one renderer route. -->
 <!-- v294.4: test preview DPR clamping, invalid-DPR fallback, and reflected affine acceptance. -->
 <!-- v295 P0: add opt-in bounded profiling for stylus input, preview, geometry worker, and finalization. -->
 <!-- v294.5: compare live SVG preview geometry with final fallback and Worker paths across modern and legacy pen styles. -->
-<meta name="svgstudio-build" content="v295.1"/>
+<meta name="svgstudio-build" content="v295.1.1"/>
 <!-- v53: Crash recovery checkpoints, storage-failure handling, and bounded edit-history memory. -->
 <!-- v108: harden IndexedDB connection lifecycle, isolate recovery fallbacks per project, and guard concurrent document saves. -->
 <!-- v111: preserve divergent cross-tab recovery checkpoints; clear only recovery content that is actually saved. -->
@@ -10634,7 +10635,53 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
       return Number.isFinite(mapped.x)&&Number.isFinite(mapped.y)?mapped:null;
     };
   }
+  // Convert the rendered root SVG viewport into its viewBox coordinate space.
+  // Unlike getScreenCTM(), getBoundingClientRect() includes CSS transforms on
+  // HTML ancestors (for example #artboard's canvas zoom on iOS WebKit).
+  function createSvgViewportTransform(rect,viewBox,preserveAspectRatio='xMidYMid meet'){
+    if(!rect||!viewBox)return null;
+    const left=Number(rect.left),top=Number(rect.top),width=Number(rect.width),height=Number(rect.height);
+    const x=Number(viewBox.x??0),y=Number(viewBox.y??0),vbWidth=Number(viewBox.width),vbHeight=Number(viewBox.height);
+    if(![left,top,width,height,x,y,vbWidth,vbHeight].every(Number.isFinite)||width<=0||height<=0||vbWidth<=0||vbHeight<=0)return null;
+    const tokens=String(preserveAspectRatio||'xMidYMid meet').trim().replace(/^defer\s+/i,'').split(/\s+/).filter(Boolean);
+    let align=tokens[0]||'xMidYMid';
+    if(align==='none'){
+      const scaleX=width/vbWidth,scaleY=height/vbHeight;
+      if(!Number.isFinite(scaleX)||!Number.isFinite(scaleY)||scaleX<=0||scaleY<=0)return null;
+      return {left,top,width,height,viewBoxX:x,viewBoxY:y,scaleX,scaleY,offsetX:0,offsetY:0,screenScale:Math.sqrt(scaleX*scaleY)};
+    }
+    if(!/^(xMin|xMid|xMax)(YMin|YMid|YMax)$/.test(align))align='xMidYMid';
+    const mode=tokens[1]==='slice'?'slice':'meet';
+    const scale=mode==='slice'?Math.max(width/vbWidth,height/vbHeight):Math.min(width/vbWidth,height/vbHeight);
+    if(!Number.isFinite(scale)||scale<=0)return null;
+    const horizontal=align.startsWith('xMin')?0:align.startsWith('xMax')?1:.5;
+    const vertical=align.endsWith('YMin')?0:align.endsWith('YMax')?1:.5;
+    const offsetX=(width-vbWidth*scale)*horizontal,offsetY=(height-vbHeight*scale)*vertical;
+    return {left,top,width,height,viewBoxX:x,viewBoxY:y,scaleX:scale,scaleY:scale,offsetX,offsetY,screenScale:scale};
+  }
+  function createClientToRootViewportMapper(viewport){
+    if(!viewport)return null;
+    const {left,top,viewBoxX,viewBoxY,scaleX,scaleY,offsetX,offsetY}=viewport;
+    return (clientX,clientY)=>{
+      const x=Number(clientX),y=Number(clientY);
+      if(!Number.isFinite(x)||!Number.isFinite(y))return null;
+      const mapped={x:viewBoxX+(x-left-offsetX)/scaleX,y:viewBoxY+(y-top-offsetY)/scaleY};
+      return Number.isFinite(mapped.x)&&Number.isFinite(mapped.y)?mapped:null;
+    };
+  }
+  function getRootViewportTransform(svg=root){
+    if(!svg)return null;
+    try{
+      const rect=svg.getBoundingClientRect?.();
+      return createSvgViewportTransform(rect,getViewBox(svg),svg.getAttribute?.('preserveAspectRatio')||'xMidYMid meet');
+    }catch(_){return null;}
+  }
   function createRootPointerMapper(svg=root){
+    // Prefer rendered viewport geometry: it includes CSS transforms on the
+    // HTML canvas/artboard ancestors even when SVG CTM omits those transforms.
+    const viewport=getRootViewportTransform(svg);
+    const viewportMapper=createClientToRootViewportMapper(viewport);
+    if(viewportMapper)return viewportMapper;
     let matrix=null;try{matrix=svg?.getScreenCTM?.();}catch(_){}
     return createClientToRootMapper(matrix);
   }
@@ -10682,7 +10729,34 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
     const missingMatrixRejected=createClientToRootMapper(null)===null;
     const throwingRootRejected=createRootPointerMapper({getScreenCTM(){throw new Error('synthetic CTM failure');}})===null;
     const badInputRejected=baselineMapper?.(Infinity,0)===null&&baselineMapper?.(0,NaN)===null;
+    const cssZoomViewport=createSvgViewportTransform(
+      {left:40,top:70,width:50000,height:31500},
+      {x:0,y:0,width:1000,height:630},
+      'xMidYMid meet'
+    );
+    const cssZoomMapper=createClientToRootViewportMapper(cssZoomViewport);
+    const cssZoomPoint=cssZoomMapper?.(40+50000*.375,70+31500*.625);
+    const cssZoomRoundTrip=Boolean(cssZoomPoint&&Math.abs(cssZoomPoint.x-375)<1e-8&&Math.abs(cssZoomPoint.y-393.75)<1e-8&&Math.abs((cssZoomViewport?.screenScale||0)-50)<1e-8);
+    const letterboxViewport=createSvgViewportTransform(
+      {left:0,top:0,width:1000,height:1000},
+      {x:0,y:0,width:1000,height:630},
+      'xMidYMid meet'
+    );
+    const letterboxMapper=createClientToRootViewportMapper(letterboxViewport);
+    const letterboxPoint=letterboxMapper?.(550,500);
+    const letterboxRoundTrip=Boolean(letterboxPoint&&Math.abs(letterboxPoint.x-550)<1e-8&&Math.abs(letterboxPoint.y-315)<1e-8);
+    const nonUniformViewport=createSvgViewportTransform(
+      {left:0,top:0,width:2000,height:1000},
+      {x:0,y:0,width:1000,height:250},
+      'none'
+    );
+    const nonUniformMapper=createClientToRootViewportMapper(nonUniformViewport);
+    const nonUniformPoint=nonUniformMapper?.(1000,500);
+    const nonUniformRoundTrip=Boolean(nonUniformPoint&&Math.abs(nonUniformPoint.x-500)<1e-8&&Math.abs(nonUniformPoint.y-125)<1e-8&&Math.abs((nonUniformViewport?.screenScale||0)-Math.sqrt(8))<1e-8);
     const checks={
+      cssAncestorZoomRoundTrip:cssZoomRoundTrip,
+      viewBoxLetterboxRoundTrip:letterboxRoundTrip,
+      preserveAspectRatioNoneRoundTrip:nonUniformRoundTrip,
       identityRoundTrip:Boolean(identityCase?.ok),
       zoomOutRoundTrip:Boolean(zoomOutCase?.ok),
       zoomInRoundTrip:Boolean(zoomInCase?.ok),
@@ -10748,9 +10822,8 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
     return {ok:Object.values(checks).every(Boolean),checks,pointer,mapper};
   }
   function rawRootPoint(clientX,clientY){
-    const ctm=root?.getScreenCTM();if(!ctm)return {x:0,y:0};
-    const inv=inverse({a:ctm.a,b:ctm.b,c:ctm.c,d:ctm.d,e:ctm.e,f:ctm.f});
-    return point(inv,clientX,clientY);
+    const mapper=createRootPointerMapper();
+    return mapper?.(clientX,clientY)||{x:0,y:0};
   }
   function rootPoint(clientX,clientY){
     const local=rawRootPoint(clientX,clientY);
@@ -10916,6 +10989,10 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
     }catch(_){return null;}
   }
   function screenScale(){
+    // Use the same rendered-SVG mapping as pointer input so zoom-dependent
+    // sample spacing and eraser radius stay in CSS pixels on iOS WebKit.
+    const viewport=getRootViewportTransform();
+    if(viewport&&Number.isFinite(viewport.screenScale)&&viewport.screenScale>0)return Math.max(.0001,viewport.screenScale);
     const m=root?.getScreenCTM();if(!m)return 1;
     return Math.max(.0001,Math.sqrt(Math.abs(m.a*m.d-m.b*m.c)));
   }
