@@ -465,7 +465,36 @@ async function verifySaveWaitsForFinalizationAndProjectSwitch(page, originalProj
 
 async function verifyDiagnosticUiAndGeometryParity(page) {
   const metricsToggle = page.locator('#svgstudioFrameMetricsToggle');
-  await metricsToggle.waitFor({ state: 'visible', timeout: 10000 });
+  try {
+    await metricsToggle.waitFor({ state: 'visible', timeout: 10000 });
+  } catch (error) {
+    const diagnostics = await page.evaluate(() => {
+      const describe = node => {
+        if (!node) return null;
+        const style = getComputedStyle(node), rect = node.getBoundingClientRect();
+        return {
+          tag: node.tagName, id: node.id || '', className: typeof node.className === 'string' ? node.className : '',
+          display: style.display, visibility: style.visibility, opacity: style.opacity,
+          rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+          clientRects: node.getClientRects().length,
+        };
+      };
+      const button = document.querySelector('#svgstudioFrameMetricsToggle');
+      const chain = [];
+      for (let node = button, depth = 0; node && depth < 9; node = node.parentElement, depth++) chain.push(describe(node));
+      return {
+        editor: describe(document.querySelector('#editorApp')),
+        editorClass: document.querySelector('#editorApp')?.className || '',
+        projectId: window.SVGStudioDocumentEngine?.getState?.()?.projectId || '',
+        editorHeads: [...document.querySelectorAll('#editorApp .canvas-head')].map(describe),
+        editorShells: [...document.querySelectorAll('#editorApp .canvas-shell')].map(describe),
+        workspaceSwitcher: describe(document.querySelector('#workspaceSwitcher')),
+        button: describe(button),
+        parentChain: chain,
+      };
+    });
+    throw new Error('Frame diagnostics control is hidden after opening the project: ' + JSON.stringify(diagnostics) + '; ' + error.message);
+  }
   await metricsToggle.click();
   await page.waitForFunction(() => Boolean(
     document.querySelector('#svgstudioWorkerLifecycleDiagnostics .svgstudio-worker-lifecycle-actions button') &&
