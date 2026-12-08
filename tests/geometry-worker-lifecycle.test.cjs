@@ -317,7 +317,7 @@ async function run() {
     assertions += 1;
     check(unavailable.api.snapshot().stats.fallbackJobs === 1, 'unsupported Worker must count a fallback job');
     const path = unavailable.api.buildPenGeometryFallback([points], { kind: 'brush', style: { width: 4, smoothing: 0.2 } });
-    assert.deepEqual(path, ['M 0 0']);
+    assert.equal(Array.from(path).join('|'), 'M 0 0');
     assertions += 1;
     check(unavailable.fallbackInputs.length === 1, 'fallback geometry function must run');
     check(unavailable.fallbackInputs[0] === points, 'fallback must receive the original uncompressed point array');
