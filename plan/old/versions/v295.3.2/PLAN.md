@@ -31,6 +31,6 @@
 ## 関連資料
 
 - [現行の全体計画](../../../PLAN.md)
-- [実装記録](IMPLEMENTATION.md)
-- [検証記録](VALIDATION.md)
-- [基準版 v295.3.1](../v295.3.1/index.html)
+- [実装記録](../../../../versions/v295.3.2/IMPLEMENTATION.md)
+- [検証記録](../../../../versions/v295.3.2/VALIDATION.md)
+- [基準版 v295.3.1](../../../../versions/v295.3.1/index.html)
