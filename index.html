@@ -14110,9 +14110,8 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
       return {x:18+t*(width-36),y:90+Math.sin(t*Math.PI*(4.5+phase*.4)+phase)*23+Math.sin(t*Math.PI*9+phase*.6)*7,pressure:.16+.78*(.5+.5*Math.sin(t*Math.PI*3.2+phase)),speed:.12+Math.abs(Math.cos(t*Math.PI*3.4+phase))*.85,tiltAngle:.2+Math.sin(t*Math.PI*2.1+phase)*.65,tiltAmount:.08+.22*(.5+.5*Math.cos(t*Math.PI*2.7+phase)),hasTilt:true};
     });
     const profiles=[
-      {name:'通常ブラシ・24点',kind:'brush',count:24,preset:'gpen',width:12,phase:.25},
-      {name:'筆圧・傾き・96点',kind:'brush',count:96,preset:'calligraphy',width:15,phase:1.1},
-      {name:'鉛筆・96点',kind:'legacyPencil',count:96,preset:'pencil',width:4,phase:2.2}
+      ...BUILTIN_PEN_PRESETS.map((item,index)=>({id:item.id,name:item.name,kind:'brush',count:128,preset:item.style?.preset||'round',style:item.style,phase:.25+index*.43,custom:false})),
+      ...customBrushPresets.map((item,index)=>({id:item.id,name:item.name,kind:'brush',count:128,preset:item.style?.preset||'round',style:item.style,phase:3.4+index*.51,custom:true}))
     ];
     const assertVisible=()=>{if(document.visibilityState&&document.visibilityState!=='visible')throw new Error('比較中にタブが非表示になりました。前面表示で再実行してください');};
     try{
@@ -14125,24 +14124,30 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
       await ready.promise;
       svgCanvas=document.createElement('canvas');svgCanvas.width=width;svgCanvas.height=height;svgContext=svgCanvas.getContext('2d',{willReadFrequently:true});
       if(!svgContext)throw new Error('SVG comparison canvas 2D context unavailable');
-      const styleFor=profile=>({...penStyle,width:profile.width,color:'#315f9b',opacity:1,preset:profile.preset,smoothing:.18,stabilization:.16,useTilt:true,tiltSensitivity:.72,tiltAffectsAngle:true,tiltAffectsWidth:true,pressureSensitivity:1,pressureCurve:1,speedSensitivity:.18,speedCurve:1,taperStart:0,taperEnd:0,radial:1,symmetryX:false,symmetryY:false});
+      const styleFor=profile=>({...penStyle,...profile.style,width:clampNumber(profile.style?.width,1,120,penStyle.width),color:'#315f9b',opacity:clampNumber(profile.style?.opacity,.1,1,penStyle.opacity),preset:profile.preset,radial:1,symmetryX:false,symmetryY:false});
       const renderWorker=async(profile,points,style)=>{
-        assertVisible();worker.postMessage({type:'begin',kind:profile.kind,style,points,origin:{x:width/2,y:height/2}});
+        assertVisible();
+        const compressionOptions=createStrokeCompressionOptions(style,1);
+        worker.postMessage({type:'begin',kind:profile.kind,style,points:points.length?[points[0]]:[],pendingPoints:[],sourcePointCount:points.length?1:0,compressionOptions,origin:{x:width/2,y:height/2}});
+        const ops=points.slice(1).map(point=>({op:'append',point}));
+        if(ops.length)worker.postMessage({type:'ops',ops});
         const seq=++probeSequence,sentAt=performance.now(),drawPending=waitFor('drawn',seq);
         try{worker.postMessage({type:'draw',seq,matrix:{a:1,b:0,c:0,d:1,e:0,f:0},dpr:1,inputAt:0,sentAt});}catch(error){drawPending.cancel(error);}
         const drawn=await drawPending.promise;
         const probe=await request('probe',seq);
-        if(Number(drawn.points)!==points.length)throw new Error('Worker point-count mismatch');
+        if(Number(drawn.sourcePoints)!==points.length)throw new Error('Worker source point-count mismatch');
+        if(!Number.isInteger(Number(drawn.points))||Number(drawn.points)<1||Number(drawn.points)>points.length)throw new Error('Worker compressed preview point-count mismatch');
         if(!Array.isArray(probe.mask)||probe.mask.length!==cols*rows)throw new Error('Worker probe mask length mismatch');
-        return {mask:probe.mask,points:Number(drawn.points)||0,renderMs:Number(drawn.ms)||0,roundTripMs:Number((performance.now()-sentAt).toFixed(2))};
+        return {mask:probe.mask,points:Number(drawn.points)||0,sourcePoints:Number(drawn.sourcePoints)||0,renderMs:Number(drawn.ms)||0,roundTripMs:Number((performance.now()-sentAt).toFixed(2))};
       };
       const renderSvg=async(profile,points,style)=>{
         assertVisible();const started=performance.now();
         const pathData=profile.kind==='legacyPencil'?pencilPathData(points,style.smoothing,style.stabilization):brushOutlineData(points,style.width,style.smoothing,style);
         if(!pathData)throw new Error('SVG path generation returned an empty path');
+        const previewOpacity=(clampNumber(style.opacity,.1,1,1)*.84).toFixed(4);
         const pathElement=profile.kind==='legacyPencil'
-          ? `<path d="${pathData}" fill="none" stroke="${style.color}" stroke-width="${style.width}" stroke-linecap="round" stroke-linejoin="round" opacity=".84"/>`
-          : `<path d="${pathData}" fill="${style.color}" fill-rule="nonzero" stroke="none" opacity=".84"/>`;
+          ? `<path d="${pathData}" fill="none" stroke="${style.color}" stroke-width="${style.width}" stroke-linecap="round" stroke-linejoin="round" opacity="${previewOpacity}"/>`
+          : `<path d="${pathData}" fill="${style.color}" fill-rule="nonzero" stroke="none" opacity="${previewOpacity}"/>`;
         const svgText=`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${pathElement}</svg>`;
         const svgBlob=new Blob([svgText],{type:'image/svg+xml'});let imageLike=null,svgUrl='';
         try{
@@ -14174,12 +14179,12 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
           }
           const comparison=compareMasks(workerResult.mask,svgResult.mask);
           const ratio=svgResult.renderMs>0?Number((workerResult.roundTripMs/svgResult.renderMs).toFixed(3)):null;
-          allTrials.push({profile:profile.name,trial:trial+1,measurementOrder:workerFirst?'worker-first':'svg-first',inputPointCount:points.length,workerPointCount:workerResult.points,workerRenderMs:workerResult.renderMs,workerRoundTripMs:workerResult.roundTripMs,svgMainThreadRenderMs:svgResult.renderMs,workerRoundTripToSvgRatio:ratio,pixelMaskIoU:comparison.iou,pixelMaskMismatchPercent:comparison.mismatchPercent,pixelMaskUnion:comparison.union});
+          allTrials.push({profile:profile.name,presetId:profile.id,custom:profile.custom===true,trial:trial+1,measurementOrder:workerFirst?'worker-first':'svg-first',inputPointCount:points.length,workerSourcePointCount:workerResult.sourcePoints,workerPointCount:workerResult.points,workerReductionPercent:Number((Math.max(0,(points.length-workerResult.points)/Math.max(1,points.length))*100).toFixed(2)),workerRenderMs:workerResult.renderMs,workerRoundTripMs:workerResult.roundTripMs,svgMainThreadRenderMs:svgResult.renderMs,workerRoundTripToSvgRatio:ratio,pixelMaskIoU:comparison.iou,pixelMaskMismatchPercent:comparison.mismatchPercent,pixelMaskUnion:comparison.union});
         }
       }
       const summaries=profiles.map(profile=>{
         const rows=allTrials.filter(row=>row.profile===profile.name),workerFirst=rows.filter(row=>row.measurementOrder==='worker-first').length,svgFirst=rows.length-workerFirst;
-        return {profile:profile.name,points:profile.count,trials:rows.length,orderBalance:{workerFirst,svgFirst,balanced:Math.abs(workerFirst-svgFirst)<=1},workerRender:describe(rows.map(x=>x.workerRenderMs)),workerRoundTrip:describe(rows.map(x=>x.workerRoundTripMs)),svgMainThreadRender:describe(rows.map(x=>x.svgMainThreadRenderMs)),workerRoundTripToSvgRatioP50:percentile(rows.map(x=>x.workerRoundTripToSvgRatio),.5),pixelMaskIoUP50:percentile(rows.map(x=>x.pixelMaskIoU),.5),pixelMaskMismatchP95:percentile(rows.map(x=>x.pixelMaskMismatchPercent),.95)};
+        return {profile:profile.name,presetId:profile.id,custom:profile.custom===true,points:profile.count,trials:rows.length,orderBalance:{workerFirst,svgFirst,balanced:Math.abs(workerFirst-svgFirst)<=1},workerPreviewPointsP50:percentile(rows.map(x=>x.workerPointCount),.5),workerReductionPercentP50:percentile(rows.map(x=>x.workerReductionPercent),.5),workerRender:describe(rows.map(x=>x.workerRenderMs)),workerRoundTrip:describe(rows.map(x=>x.workerRoundTripMs)),svgMainThreadRender:describe(rows.map(x=>x.svgMainThreadRenderMs)),workerRoundTripToSvgRatioP50:percentile(rows.map(x=>x.workerRoundTripToSvgRatio),.5),pixelMaskIoUP50:percentile(rows.map(x=>x.pixelMaskIoU),.5),pixelMaskMismatchP95:percentile(rows.map(x=>x.pixelMaskMismatchPercent),.95)};
       });
       const workerFirstRows=allTrials.filter(row=>row.measurementOrder==='worker-first'),svgFirstRows=allTrials.filter(row=>row.measurementOrder==='svg-first');
       const allWorker=describe(allTrials.map(x=>x.workerRoundTripMs)),allSvg=describe(allTrials.map(x=>x.svgMainThreadRenderMs));
@@ -14191,7 +14196,7 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
       if(allSvg.cvPercent!==null&&allSvg.cvPercent>35)warnings.push('SVG処理時間の変動係数が35%を超えています。負荷変動の少ない状態で再測定してください。');
       if(Math.abs(workerFirstRows.length-svgFirstRows.length)>1)warnings.push('測定順の件数が均等ではありません。');
       const orderBalance={workerFirst:workerFirstRows.length,svgFirst:svgFirstRows.length,balanced:Math.abs(workerFirstRows.length-svgFirstRows.length)<=1};
-      const report={build:'v285',schemaVersion:3,ok:allTrials.length===profiles.length*repeatCount&&allTrials.every(row=>row.workerPointCount===row.inputPointCount&&row.pixelMaskUnion>0)&&summaries.every(item=>item.orderBalance.balanced),version:2,protocol:'counterbalanced-warmup-v2',createdAt:stamp,benchmark:'SVG path vs production OffscreenCanvas worker source',environment:{...featureSet,runtime:runtimeEnvironment},configuration:{trialsPerProfile:repeatCount,warmupsPerRendererPerProfile:1,sessionOrderSeed,measurementOrder:'交互化（セッション開始方向をseedで反転し、プロファイルと試行番号で各試行を交互化）',canvas:{width,height,maskWidth:cols,maskHeight:rows}},profiles:summaries,orderBalance,repeatability:{workerRoundTrip:allWorker,svgMainThreadRender:allSvg,workerRoundTripByOrder:workerOrderStats,svgMainThreadRenderByOrder:svgOrderStats,workerOrderEffectPercent:orderDeltaPercent(workerOrderStats.workerFirst,workerOrderStats.svgFirst),svgOrderEffectPercent:orderDeltaPercent(svgOrderStats.workerFirst,svgOrderStats.svgFirst)},trials:allTrials,warmups,statistics:{workerRender:describe(allTrials.map(x=>x.workerRenderMs)),workerRoundTrip:allWorker,svgMainThreadRender:allSvg},warnings,conclusion:'none — この結果だけで自動モード切替や端末最適値変更は行いません',documentMutated:false,artworkCommitted:false,inputSamplesDiscarded:false,limitations:['Worker描画は本番と同じWorkerソースを使う隔離キャンバス試験です','SVG側は本番と同じパス生成関数を使うオフスクリーン比較です','各レンダラーにプロファイルごとのウォームアップを1回行い、測定順を交互化します','ピクセル比較は64×36のアルファマスクであり、画面走査・GPU表示完了を測定しません','実ブラウザーの負荷・温度・電源状態・バックグラウンドタブ等で結果が変わります','この結果だけで自動モード切替や端末最適値変更は行いません']};
+      const compressedAny=allTrials.some(row=>row.workerPointCount<row.inputPointCount),report={build:'v295.3-preview-raster-parity',schemaVersion:3,ok:profiles.length>0&&allTrials.length===profiles.length*repeatCount&&allTrials.every(row=>row.workerSourcePointCount===row.inputPointCount&&row.workerPointCount>0&&row.workerPointCount<=row.inputPointCount&&row.pixelMaskUnion>0)&&compressedAny&&summaries.every(item=>item.orderBalance.balanced),version:3,protocol:'streaming-compression-counterbalanced-warmup-v3',createdAt:stamp,benchmark:'compressed OffscreenCanvas Worker preview vs raw-point SVG final outline',environment:{...featureSet,runtime:runtimeEnvironment},configuration:{presetCount:profiles.length,builtinPresetCount:BUILTIN_PEN_PRESETS.length,customPresetCount:customBrushPresets.length,sourcePointsPerPreset:profiles.map(item=>({id:item.id,count:item.count})),trialsPerProfile:repeatCount,warmupsPerRendererPerProfile:1,sessionOrderSeed,measurementOrder:'交互化（セッション開始方向をseedで反転し、プロファイルと試行番号で各試行を交互化）',compression:{blockSize:STROKE_COMPRESSION_BLOCK_SIZE,positionToleranceCssPx:.18,widthToleranceCssPx:.18,pressureTolerance:.035},canvas:{width,height,maskWidth:cols,maskHeight:rows}},profiles:summaries,orderBalance,repeatability:{workerRoundTrip:allWorker,svgMainThreadRender:allSvg,workerRoundTripByOrder:workerOrderStats,svgMainThreadRenderByOrder:svgOrderStats,workerOrderEffectPercent:orderDeltaPercent(workerOrderStats.workerFirst,workerOrderStats.svgFirst),svgOrderEffectPercent:orderDeltaPercent(svgOrderStats.workerFirst,svgOrderStats.svgFirst)},trials:allTrials,warmups,statistics:{workerRender:describe(allTrials.map(x=>x.workerRenderMs)),workerRoundTrip:allWorker,svgMainThreadRender:allSvg},warnings,conclusion:'none — この結果だけで自動モード切替や端末最適値変更は行いません',documentMutated:false,artworkCommitted:false,inputSamplesDiscarded:false,limitations:['Worker描画は本番と同じWorkerソースを使う隔離キャンバス試験です','SVG側は本番と同じパス生成関数を使うオフスクリーン比較です','各レンダラーにプロファイルごとのウォームアップを1回行い、測定順を交互化します','ピクセル比較は64×36のアルファマスクであり、画面走査・GPU表示完了を測定しません','Workerプレビューには本番と同じ48点streaming compressorを通したsource pointsを送り、SVG側には圧縮していないsource pointsを使います','実ブラウザーの負荷・温度・電源状態・バックグラウンドタブ等で結果が変わります','この結果だけで自動モード切替や端末最適値変更は行いません']};
       penPreviewParityLastResult=report;return report;
     }catch(error){
       const report={build:'v285',schemaVersion:3,ok:false,version:2,protocol:'counterbalanced-warmup-v2',createdAt:stamp,error:String(error?.message||error).slice(0,240),partialTrials:allTrials,warmups,environment:{...featureSet,runtime:runtimeEnvironment},documentMutated:false,artworkCommitted:false};
