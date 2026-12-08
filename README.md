@@ -2,45 +2,48 @@
 
 SVG Studio の GitHub Pages 公開用リポジトリです。
 
-## 現在の構成
+## まずここを見る
 
-- `index.html`: 公開対象の最新版（現在 v295.3.2）
-- `PLAN.md`: 現行の唯一の実装計画・未完了タスク・リリース判定
-- `versions/v295.2/`: v295.2安定化計画のアーカイブ
-- `versions/v295.3/`: v295.3の固定スナップショットと品質改善記録
-- `versions/v295.3.1/`: freehand終了処理を一元化したパッチ版の保存スナップショット・検証記録
-- `versions/v295.3.2/`: Worker診断pending処理を一元化したパッチ版の保存スナップショット・検証記録
-- `tests/preview-decimator.test.cjs`: 圧縮品質と最終SVGの入力点保持を検査する回帰テスト
+**作業途中から参加する場合は、最初に [plan/README.md](plan/README.md) を開いてください。**
 
-## バージョン管理方針
+- **[plan/PLAN.md](plan/PLAN.md)**: 現行の唯一の計画。現在地、P0〜P3、未完了タスク、テスト状況、リリース条件、次の作業順
+- [plan/old/README.md](plan/old/README.md): 過去計画のアーカイブ案内。旧計画はここから参照
+- [index.html](index.html): GitHub Pagesで公開する最新版（現在 v295.3.2）
 
-- ブランチではなく `versions/vX.Y.Z/` フォルダで版を管理します。
-- リリース時点の `index.html` と版固有の計画・検証記録を同じフォルダに保存します。
-- 公開・作業対象はルートの `index.html` です。更新は `main` に直接反映します。
-- 現行の未完了項目はルートの `PLAN.md` だけで管理します。過去版の計画は履歴資料として扱います。
-- 次版は `versions/v295.4/` のような新しいフォルダを作り、既存版の保存スナップショットは変更しません。
+## リポジトリ構成
 
-## v295.3.1 の変更点
+```text
+SVGEditer/
+├── index.html                 # 公開対象の最新版
+├── README.md                  # リポジトリ入口・案内
+├── plan/
+│   ├── README.md              # 作業開始時のナビゲーション
+│   ├── PLAN.md                # 現行計画の唯一の正本
+│   └── old/                   # 過去計画専用（現行タスクでは使わない）
+│       ├── README.md
+│       └── versions/          # 旧版の計画・原文
+├── versions/                  # 固定スナップショット・実装／検証記録
+└── tests/                     # 回帰テスト
+```
 
-- freehandの終了状態を管理し、pointercancelと各種中断を共通cleanupへ統一。
-- 二重終了防止と最終サンプル例外時の安全なキャンセルを追加。
-- iPad実機でのPointer Capture順序とタッチ干渉は未検証。
+## 次に行うこと
 
-## v295.3.2 の変更点
+1. **P0:** iPad実機 + Apple Pencilでcancel／lostpointercapture／再描画を検証
+2. **P1:** 本番Geometry Workerの自然発火異常イベントとページ休止・復帰を検証
+3. **P2:** RGB色差・輪郭間距離・高密度／長時間入力の比較を追加
+4. **P3:** iPad実測のProfiler／ペン診断ログを記録
+5. 実機受け入れ後にリリース条件を判定
 
-- Worker診断用pending要求のresolve／rejectを共通化。
-- messageerror、timeout、close、二重応答時のsettlementを回帰テスト。
-- Production Geometry Workerの実機異常系は未検証。
+詳細な手順・未完了チェックは [現行計画](plan/PLAN.md) を参照してください。
 
-## v295.3 の描画精度方針
+## 運用ルール
 
-- 採用した入力点は `rawPoints` に保持します。
-- 品質基準型圧縮はWorker／SVGフォールバックのライブプレビュー専用です。
-- 最終SVGの形状・メタデータは圧縮前の採用入力点から生成します。
-- CIの合格は構文・合成点列テストの結果であり、iPad実機の輪郭一致や性能を証明するものではありません。
+- 現行計画・進捗・優先順位は `plan/PLAN.md` だけを更新します。
+- `plan/old/` は履歴専用です。過去のチェック状態を現在の進捗として扱いません。
+- バージョン固有の `IMPLEMENTATION.md`／`VALIDATION.md`／`COMPARISON.md` と保存版コードは `versions/vX.Y.Z/` に置きます。
+- 公開・編集対象はルートの `index.html`。Pagesの公開元は `main / (root)` のままです。
+- 更新は `main` に直接反映し、保存済みバージョンスナップショットは上書きしません。
 
 ## GitHub Pages
 
-リポジトリの **Settings → Pages** で、公開元を **Deploy from a branch**、ブランチを **main**、フォルダーを **/(root)** に設定してください。
-
-Pages の公開反映とiPad実機での描画確認は、別途確認が必要です。
+リポジトリの **Settings → Pages** で、公開元を **Deploy from a branch**、ブランチを **main**、フォルダーを **/(root)** に設定します。計画用の `plan/` フォルダは公開元に変更しません。
