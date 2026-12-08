@@ -30,6 +30,11 @@ function createServer() {
 function testInitScript() {
   return [
     "localStorage.setItem('svgStudio.motion.enabled.v1', '0');",
+    "localStorage.setItem('svgStudio.penPresets.v1', JSON.stringify([" +
+    "{id:'e2e-custom-tilt-nib',name:'E2E Tilt Nib',style:{color:'#315f9b',preset:'calligraphy',width:14,smoothing:.2,stabilization:.16,pressureCurve:.86,pressureSensitivity:.92,speedSensitivity:.14,speedCurve:1.1,taperStart:.24,taperEnd:.34,taperStartLength:.12,taperEndLength:.2,opacity:1,nibAngle:28,useTilt:true,tiltSensitivity:.9,tiltAffectsAngle:true,tiltAffectsWidth:true}}," +
+    "{id:'e2e-custom-soft-ink',name:'E2E Soft Ink',style:{color:'#4b7b70',preset:'soft',width:23,smoothing:.46,stabilization:.3,pressureCurve:1.18,pressureSensitivity:.74,speedSensitivity:.28,speedCurve:1.2,taperStart:.3,taperEnd:.44,taperStartLength:.18,taperEndLength:.25,opacity:.48,nibAngle:52,useTilt:false,tiltSensitivity:.64}}," +
+    "{id:'e2e-custom-speed-pencil',name:'E2E Speed Pencil',style:{color:'#72578f',preset:'pencil',width:8,smoothing:.38,stabilization:.28,pressureCurve:1.32,pressureSensitivity:.88,speedSensitivity:.82,speedCurve:1.6,taperStart:.56,taperEnd:.62,taperStartLength:.22,taperEndLength:.28,opacity:.78,nibAngle:43,useTilt:true,tiltSensitivity:.78}}" +
+    "]));",
     "window.__svgstudioE2E = { fault: 'normal', geometryMessages: 0, workers: [] };",
     'const NativeWorker = window.Worker;',
     "if (typeof NativeWorker === 'function') {",
@@ -463,6 +468,92 @@ async function verifySaveWaitsForFinalizationAndProjectSwitch(page, originalProj
   };
 }
 
+async function verifyAllPresetGeometryParity(page, { exerciseFailure = false } = {}) {
+  const normal = await page.evaluate(async () => {
+    window.__svgstudioE2E.fault = 'normal';
+    return await window.SVGStudioPenEngine.auditAllPresetGeometryParity({ requireWorker: true });
+  });
+  assert.equal(normal.ok, true, 'Every brush preset must match preview, synchronous fallback and the production Geometry Worker');
+  assert.equal(normal.builtinPresetCount, 7, 'All seven built-in brush presets must be covered');
+  assert.equal(normal.customPresetCount, 3, 'All seeded custom brush presets must be loaded and covered');
+  assert.equal(normal.presetCount, 10);
+  assert.equal(normal.fixtureCount, 3);
+  assert.equal(normal.caseCount, 30);
+  assert.equal(normal.previewFallbackParity, true);
+  assert.equal(normal.workerParity, true);
+  assert.equal(normal.workerComplete, true);
+  assert.equal(normal.workerCoverage, 'all-cases');
+  assert.equal(normal.workerUsedCount, 30);
+  assert.equal(normal.workerMissingCount, 0);
+  assert.ok(normal.results.every(item =>
+    item.previewValid && item.fallbackValid && item.previewFallbackMatch &&
+    item.workerUsed && item.workerValid && item.workerPreviewMatch
+  ), 'Every preset/fixture pair must produce exactly equal valid preview, fallback and Worker paths');
+  assert.equal(new Set(normal.results.map(item => item.presetId)).size, 10, 'Every preset must be represented');
+  assert.equal(new Set(normal.results.map(item => item.fixture)).size, 3, 'Every geometry fixture must be represented');
+
+  let fallbackAfterFailure = null, recovered = null;
+  if (exerciseFailure) {
+    const beforeFailure = await page.evaluate(() => window.SVGStudioPenGeometryWorker.getState());
+    fallbackAfterFailure = await page.evaluate(async () => {
+      window.__svgstudioE2E.fault = 'error';
+      return await window.SVGStudioPenEngine.auditAllPresetGeometryParity({ requireWorker: false });
+    });
+    assert.equal(fallbackAfterFailure.ok, true, 'All preset shapes must remain valid and preview-matched after a production Worker error');
+    assert.equal(fallbackAfterFailure.previewFallbackParity, true);
+    assert.equal(fallbackAfterFailure.workerCoverage, 'fallback-only');
+    assert.equal(fallbackAfterFailure.workerUsedCount, 0);
+    assert.equal(fallbackAfterFailure.workerMissingCount, 30);
+    assert.ok(fallbackAfterFailure.results.every(item => item.previewFallbackMatch && !item.workerUsed));
+    const afterFailure = await page.evaluate(() => window.SVGStudioPenGeometryWorker.getState());
+    assert.ok(afterFailure.workerErrors > beforeFailure.workerErrors, 'The injected production Worker error must be recorded');
+    assert.equal(afterFailure.pending, 0, 'All failed Worker requests must settle');
+
+    await page.evaluate(() => {
+      window.__svgstudioE2E.fault = 'normal';
+      window.SVGStudioPenGeometryWorker.retryNow();
+    });
+    recovered = await page.evaluate(async () =>
+      await window.SVGStudioPenEngine.auditAllPresetGeometryParity({ requireWorker: true })
+    );
+    assert.equal(recovered.ok, true, 'All presets must match again after the production Worker is recreated');
+    assert.equal(recovered.workerCoverage, 'all-cases');
+    assert.equal(recovered.workerUsedCount, 30);
+    assert.equal(recovered.workerParity, true);
+    assert.equal(recovered.pending, undefined);
+  }
+
+  const finalState = await page.evaluate(() => ({
+    pending: window.SVGStudioPenGeometryWorker.getState().pending,
+    paths: document.querySelectorAll('#artboard > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist) path[data-svgstudio-pen-engine="unified"]').length,
+    historyAligned: window.SVGStudioDocumentEngine.getState().historyAligned,
+  }));
+  assert.equal(finalState.pending, 0);
+  assert.equal(finalState.paths, 0, 'Preset auditing must not create project paths');
+  assert.equal(finalState.historyAligned, true);
+
+  return {
+    scenario: 'all-brush-preset-geometry-parity',
+    builtinPresets: normal.builtinPresetCount,
+    customPresets: normal.customPresetCount,
+    totalPresets: normal.presetCount,
+    fixturesPerPreset: normal.fixtureCount,
+    geometryComparisons: normal.caseCount,
+    normalWorkerCoverage: normal.workerCoverage,
+    normalPreviewFallbackParity: normal.previewFallbackParity,
+    normalWorkerParity: normal.workerParity,
+    fallbackAfterWorkerError: fallbackAfterFailure ? {
+      ok: fallbackAfterFailure.ok,
+      workerCoverage: fallbackAfterFailure.workerCoverage,
+      comparisons: fallbackAfterFailure.caseCount,
+      previewFallbackParity: fallbackAfterFailure.previewFallbackParity,
+    } : null,
+    recoveredWorkerCoverage: recovered?.workerCoverage || null,
+    recoveredWorkerParity: recovered?.workerParity ?? null,
+    projectPathsLeftBehind: finalState.paths,
+  };
+}
+
 async function verifyDiagnosticUiAndGeometryParity(page) {
   const metricsToggle = page.locator('#svgstudioFrameMetricsToggle');
   try {
@@ -685,6 +776,27 @@ async function runEngine(config, origin, scenarios) {
         await context.close();
       }
     }
+    {
+      const context = await browser.newContext({
+        viewport: config.viewport || { width: 1280, height: 900 },
+        deviceScaleFactor: config.deviceScaleFactor || 1,
+        hasTouch: Boolean(config.hasTouch),
+      });
+      try {
+        await context.addInitScript(testInitScript());
+        const page = await context.newPage();
+        const pageErrors = [];
+        page.on('pageerror', error => pageErrors.push(error.message));
+        await waitForApplication(page, origin);
+        await createBlankProject(page, 'E2E-' + config.name.replace(/\\W+/g, '-') + '-all-presets');
+        const presetParity = await verifyAllPresetGeometryParity(page, { exerciseFailure: config.name === 'Chromium' });
+        assert.deepEqual(pageErrors, [], 'The all-preset geometry parity audit must not raise uncaught page errors');
+        results.push({ engine: config.name, ...presetParity });
+      } finally {
+        await context.close();
+      }
+    }
+
   } finally {
     await browser.close();
   }
@@ -721,7 +833,7 @@ async function main() {
       suite: 'svgstudio-freehand-editor-ui-e2e',
       scenarios: results.length,
       results,
-      note: 'Uses actual editor UI controls for project creation, freehand input, Worker lifecycle diagnostics and stability regression; verifies exact Worker/synchronous-fallback path equality for a fixed synthetic point/style fixture and after an injected Worker failure. Error/lifecycle events are dispatched by the test, not naturally emitted by the browser; it is not Apple Pencil input or physical iPad Safari validation.',
+      note: 'Uses actual editor UI controls for project creation, freehand input, Worker lifecycle diagnostics and stability regression; compares preview, synchronous fallback and Worker path strings across all seven built-in presets, three seeded custom presets and three deterministic point fixtures in Chromium and WebKit. Chromium also verifies all presets through an injected Worker failure and after Worker recreation. Error/lifecycle events are dispatched by the test, not naturally emitted by the browser; it is not Apple Pencil input or physical iPad Safari validation.',
     }));
   } finally {
     await new Promise(resolve => server.close(resolve));
