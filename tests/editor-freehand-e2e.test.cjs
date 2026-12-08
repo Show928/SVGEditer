@@ -220,7 +220,10 @@ async function drawThroughUi(page, faultMode) {
 }
 
 async function verifySaveWaitsForFinalizationAndProjectSwitch(page, originalProjectId) {
+  await page.locator('#tools2d [data-tool="鉛筆"]').click();
+  await page.waitForFunction(() => window.SVGStudioDocumentEngine?.getState?.().tool === '鉛筆', null, { timeout: 5000 });
   await page.evaluate(() => { window.__svgstudioE2E.fault = 'delay-save'; });
+  const baselineMessages = await page.evaluate(() => window.__svgstudioE2E.geometryMessages);
 
   const root = page.locator('#artboard > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist)');
   const bounds = await root.boundingBox();
@@ -234,10 +237,22 @@ async function verifySaveWaitsForFinalizationAndProjectSwitch(page, originalProj
   }
   await page.mouse.up();
 
-  await page.waitForFunction(() => {
-    return window.SVGStudioDocumentEngine?.isPenFinalizationPending?.() === true &&
-      window.SVGStudioPenGeometryWorker?.getState?.().pending === 1;
-  }, { timeout: 5000 });
+  try {
+    await page.waitForFunction(before => {
+      return window.__svgstudioE2E.geometryMessages > before &&
+        window.SVGStudioDocumentEngine?.isPenFinalizationPending?.() === true &&
+        window.SVGStudioPenGeometryWorker?.getState?.().pending === 1;
+    }, baselineMessages, { timeout: 5000 });
+  } catch (error) {
+    const diagnostics = await page.evaluate(() => ({
+      tool: window.SVGStudioDocumentEngine?.getState?.().tool,
+      engine: window.SVGStudioDocumentEngine?.getState?.(),
+      geometry: window.SVGStudioPenGeometryWorker?.getState?.(),
+      messages: window.__svgstudioE2E.geometryMessages,
+      activePaths: document.querySelectorAll('#artboard > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist) path[data-svgstudio-pen-engine="unified"]').length,
+    }));
+    throw new Error('Save-wait stroke did not enter pending finalization: ' + JSON.stringify(diagnostics) + '; ' + error.message);
+  }
 
   await page.evaluate(() => {
     window.__svgstudioE2E.saveDone = false;
