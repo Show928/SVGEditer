@@ -138,7 +138,7 @@ window.__geometryWorkerBrowserHarness={
     const pendingPromise=buildPenGeometryInWorker(pointSets,draft);
     const worker=penGeometryWorker;
     if(mode==='error'&&worker)worker.dispatchEvent(new ErrorEvent('error',{message:'synthetic browser error event',cancelable:true}));
-    if(mode==='messageerror'&&worker)worker.dispatchEvent(new MessageEvent('messageerror',{data:null}));
+    if(mode==='messageerror'&&worker&&typeof worker.onmessageerror==='function')worker.onmessageerror(new MessageEvent('messageerror',{data:null}));
     const workerPaths=await pendingPromise;
     const usedFallback=!Array.isArray(workerPaths);
     const finalPaths=usedFallback?buildPenGeometryFallback(pointSets,draft):workerPaths;
