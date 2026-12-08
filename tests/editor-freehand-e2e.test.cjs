@@ -422,11 +422,14 @@ async function verifyFreehandCancellationUi(page) {
   }
 
   const recovery = await drawThroughUi(page, 'normal');
-  assert.ok(recovery.pathCount >= 1, 'A new stroke must commit after both cancellation paths');
+  assert.ok(recovery.acceptedRawSamples >= 4 && recovery.finalPathLength > 10,
+    'A new stroke must commit after both cancellation paths');
+  assert.ok(recovery.workerJobs >= 1, 'The recovery stroke must use the production Geometry Worker');
   return {
     scenario: 'freehand-pointer-cancel-and-lost-capture-recovery',
     cancellationRuns,
-    recoveryPathCount: recovery.pathCount,
+    recoveryAcceptedRawSamples: recovery.acceptedRawSamples,
+    recoveryFinalPathLength: recovery.finalPathLength,
     recoveryWorkerJobs: recovery.workerJobs,
     undoRedo: recovery.undoRedo,
   };
