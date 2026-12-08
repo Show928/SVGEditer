@@ -1,6 +1,6 @@
 # SVG Studio 現行実装計画
 
-- 最終更新: 2026-12-08
+- 最終更新: 2026-12-09
 - 対象リポジトリ: `Show928/SVGEditer`
 - 現行ビルド: `v295.3.2`
 - 正本: リポジトリ直下の `index.html`
@@ -17,7 +17,7 @@ v295.3.2 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 |---|---|---|
 | 入力サンプル | coalesced sample と PointerEvent終端サンプルを収集 | iPad実機で cancel / lost-capture / touch干渉を確認 |
 | プレビュー | OffscreenCanvas Worker とSVG fallbackを用意 | iPad実機で遅延・長時間負荷を測定 |
-| 品質圧縮 | 多チャンネル誤差、48点逐次窓、固定点数上限なし。10プリセット×7 fixture×3試行／browserのRGBA・alpha-mask・対称Chamfer比較をCI化し、品質閾値をChromium／WebKitで通過 | 高解像度・DPR違い、実入力密度・長時間負荷、実機表示の比較 |
+| 品質圧縮 | 多チャンネル誤差、48点逐次窓、固定点数上限なし。10プリセット×7 fixture×3試行／browserのRGBA・alpha-mask・対称Chamfer比較をCI化し、品質閾値をChromium／WebKitで通過 | 高解像度・DPR違い、実入力密度・長時間負荷、実機表示の比較 |\n| ペン補正・線幅・ズーム | v295.3.2の現行挙動を維持。共通点列での補正・間引き・プレビュー／確定線共有を設計案として文書化 | データフロー調査、線幅揺れ・ズーム画質の原因切り分け、共通strokePoints方式の比較実装 |
 | 最終SVG | 圧縮前の採用入力点から生成。10プリセット×3 fixtureでpreview／fallback／Worker path一致。圧縮previewとrawPoints SVGのRGBA・alpha・輪郭差を全画素比較し、対称描画・消しゴム分割・Undo／RedoをUI E2Eで確認 | 保存データの再読込後の輪郭比較と実機視覚比較 |
 | Worker確定処理 | 本番Geometry Workerのerror / messageerror / timeout / lifecycle fallbackを実装。Chromium／WebKitの実Worker試験と実アプリUI E2EをCI追加 | 自然発火イベント・実iPad Safariを確認 |
 | キャンセル | 状態遷移と共通cleanupを実装、CI回帰テスト成功 | iPad実機でPointer Capture・cancel順序を確認 |
@@ -28,8 +28,8 @@ v295.3.2 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 
 1. 入力間隔の判定は圧縮後の最後の保持点ではなく、最後に採用した入力点を基準にする。
 2. 採用入力点は `rawPoints` に保持する。採用しなかった全ハードウェアサンプルまで無条件に保存する意味ではない。
-3. 品質圧縮器はライブプレビュー専用とする。圧縮点列を最終SVG、SVG metadata、Undo/Redoの確定データへ流用しない。
-4. 最終パスは `rawPoints` から `symmetryPointSets()`、geometry Worker、または同じ入力を使うmain-thread fallbackへ渡して生成する。
+3. 現行の品質圧縮器はライブプレビュー専用とする。共通strokePoints方式の比較・品質ゲート合格前に、圧縮点列を最終SVGやUndo/Redoの確定データへ流用しない。
+4. 現行の最終パスは `rawPoints` から `symmetryPointSets()`、geometry Worker、または同じ入力を使うmain-thread fallbackへ渡して生成する。将来の移行時は、元の採用入力点を別保持したうえで、補正・多チャンネル間引き後の共通 `strokePoints` をプレビューと確定線へ渡す設計を比較・検証する。
 5. Worker停止・非対応・異常時も、採用入力点を失わずに同期fallbackへ移行する。
 6. 筆圧・速度・傾き・twist・接線圧の入力値や既存のブラシ形状ロジックを、性能目的だけで無断簡略化しない。
 7. バージョンの保存スナップショットは作成後に上書きしない。修正はルートの `index.html` に反映し、次版フォルダへ保存する。
@@ -93,6 +93,45 @@ v295.3.2 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 - [x] Worker確定中の保存要求がfinalizationを待ち、保存後のプロジェクト切替で元プロジェクトのパスを保持し、別プロジェクトへ混入しないことをPlaywrightで検証する。
 
 **境界:** Worker fixture試験では本番factory・幾何関数を実ブラウザWorker上で実行。UI E2Eでは実アプリのプロジェクト作成モーダル、鉛筆ツール、ブラウザポインター描画、最終SVG commit、Undo／Redo、保存待ち、プロジェクト切替後のSVG分離、障害後のWorker再生成と再描画、旧Workerメッセージ遮断、freeze／resume後の再描画、オンスクリーンWorker診断UI、安定性回帰UI、本番Worker／同期fallbackの完全一致を検証した。追加の全プリセット監査では標準7種＋CI用カスタム3種を対象に、3入力fixture×10プリセットをChromiumとWebKitでパス文字列比較し、ChromiumではWorker error後のfallback30組・再生成後のWorker30組も確認した。さらに本番preview Worker sourceとstreaming compressorを使用し、128 raw points／プリセットで10プリセット×3 trialsのOffscreenCanvasプレビューとrawPoints SVGを320×180上で描画、全57,600 alpha画素（threshold 16）を比較した。プリセット別IoU中央値の最小はChromium 0.99／WebKit 0.95、プリセット別P95不一致率の最大は0.03%／0.19%、プレビュー点数削減率中央値は9.923%。これはテストキャンバス全体のalpha-only差であり、RGB色差・高解像度倍率・GPU scanout・画面表示完了を測定したものではない。error／messageerrorとfreeze／resumeはテストからEventTarget／documentへdispatchした合成イベントであり、ブラウザが自然発火したものではない。timeout／postMessage例外もテスト用に注入している。入力はbrowser-generated mouse PointerEventsでありApple Pencil／実スタイラスではない。WebKitもLinux上のiPadサイズ・タッチ設定で、実iPad Safariではない。自然発火イベント、実際のタブfreeze／resume統合、実機iPad検証は未完了。
+
+### P1 — ペン補正・線幅安定化・ズーム品質
+
+**状態: ユーザー報告を受けた設計案を文書化・未実装**
+
+**解決したい問題**
+
+- 描画自体は動作しているが、ストローク内で線幅が細かく変動する。
+- ズーム時のプレビュー品質が低い。
+- 補正のなめらかさを維持しながら、不要な打点をさらに減らしたい。
+
+**設計方針**
+
+- 入力点・補正済み点・描画に使う共通点列を分離する。
+- 座標、筆圧、実効線幅、tilt、twist、接線圧、時刻を点単位で保持する。
+- 補正後に、中心線誤差と線幅／ブラシ属性誤差を同時に評価して間引く。
+- プレビューと最終SVGで同じ共通strokePointsを使う。元の採用入力点は比較・再計算用に別保持する。
+- ズーム時は低解像度Canvas画像を単純拡大せず、viewport transformとdevicePixelRatioを考慮して再描画する。
+- 既存rawPointsからの最終SVG生成は、新方式の品質ゲート合格までは維持する。
+
+**実装順**
+
+1. 入力収集→rawPoints→補正→プレビュー圧縮→ブラシ幅→Geometry Worker→確定SVGのデータフローを調査する。
+2. 同一入力ストロークで、点数・線幅プロファイル・プレビュー／確定SVGの差を記録する。
+3. inputSamples／correctedSamples／strokePointsの共通データモデルを比較実装する。
+4. 中心線、線幅、筆圧・tilt・twist等の多チャンネル誤差に基づき、一体で点を間引く。
+5. プレビューと確定線へ同じstrokePointsを接続し、Worker／同期fallbackの一致を確認する。
+6. ズーム100／200／400／800%、DPR 1／2／3、高解像度Canvasで画質を比較する。
+7. 一定筆圧・筆圧ピーク・テーパー、対称描画、消しゴム、Undo／Redo、保存／再読込を回帰する。
+
+**合格条件**
+
+- 直線・滑らかな曲線の点数を減らしながら、曲率・角・線幅の重要点を保持する。
+- 一定筆圧fixtureの線幅揺れを現行比で減らし、意図的な筆圧変化は維持する。
+- previewと確定SVGが同じstrokePointsを使用し、既存のRGBA・alpha・輪郭品質ゲートを通過する。
+- 高倍率でもプレビューがぼやけず、確定ベクター線の輪郭品質が維持される。
+- 保存／再読込・Undo／Redo・対称・消しゴムで確定形状と線幅が維持される。
+
+詳細仕様・fixture・指標・フェーズは [ペン補正・線幅・ズーム品質 改善仕様案](PEN-QUALITY-PLAN.md) を参照。数値閾値は現行ベースラインを再計測して決め、旧方式の点数削減率を新方式の実績として流用しない。
 
 ### P2 — プレビュー品質・長時間入力の検証
 
@@ -174,11 +213,13 @@ v295.3.2 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 ## 6. 次の作業順
 
 1. P0のiPad実機検証を行い、Pointer Capture・cancel順序・キャンセル後の再描画を確認する。
-2. 実スタイラス入力と、自然発火するWorker異常イベント・タブfreeze／resumeの統合挙動を確認する。
-3. P2の高解像度・deviceScaleFactor・倍率違いへ比較範囲を広げ、保存／再読込・対称描画・消しゴム後の確定輪郭比較を追加する。
-4. 1秒・5秒・15秒の実時間入力と高密度入力で点欠落・メモリ増加を確認し、iPad実機で長時間描画・保存復元・Undo/Redoを確認する。
-5. 結果をこの計画と該当バージョンの `VALIDATION.md` に記録する。
-6. 次の機能版へ進む前に未完了の実機検証を明示し、合格した版だけを保存する。
+2. P1のペン品質改善について、まずデータフローと線幅揺れ／ズーム画質の原因を特定し、新旧点列の比較fixtureを作る。
+3. 共通strokePoints方式を比較実装し、一定筆圧の線幅安定性と筆圧変化の保持を計測する。品質ゲート通過までは現行rawPoints確定経路を維持する。
+4. 実スタイラス入力と、自然発火するWorker異常イベント・タブfreeze／resumeの統合挙動を確認する。
+5. P2の高解像度・deviceScaleFactor・倍率違いへ比較範囲を広げ、保存／再読込・対称描画・消しゴム後の確定輪郭比較を追加する。
+6. 1秒・5秒・15秒の実時間入力と高密度入力で点欠落・メモリ増加を確認し、iPad実機で長時間描画・保存復元・Undo/Redoを確認する。
+7. 結果をこの計画と該当バージョンの `VALIDATION.md` に記録する。
+8. 次の機能版へ進む前に未完了の実機検証を明示し、合格した版だけを保存する。
 
 ## 7. バージョン資料
 
