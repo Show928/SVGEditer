@@ -111,7 +111,7 @@ async function drawThroughUi(page, faultMode) {
   await page.locator('#tools2d [data-tool="鉛筆"]').click();
   await page.waitForFunction(() => window.SVGStudioDocumentEngine?.getState?.().tool === '鉛筆', { timeout: 5000 });
 
-  const root = page.locator('#artboard > svg:not(.svgstudio-selection-overlay)');
+  const root = page.locator('#artboard > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist)');
   await root.waitFor({ state: 'visible', timeout: 5000 });
   const bounds = await root.boundingBox();
   assert.ok(bounds && bounds.width > 100 && bounds.height > 100, 'The active SVG artboard must have a measurable input surface');
@@ -127,7 +127,7 @@ async function drawThroughUi(page, faultMode) {
   await page.waitForFunction(() => {
     const engine = window.SVGStudioDocumentEngine;
     const geometry = window.SVGStudioPenGeometryWorker?.getState?.();
-    const paths = document.querySelectorAll('#artboard > svg:not(.svgstudio-selection-overlay) path[data-svgstudio-pen-engine="unified"]');
+    const paths = document.querySelectorAll('#artboard > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist) path[data-svgstudio-pen-engine="unified"]');
     return Boolean(
       engine &&
       !engine.isPenFinalizationPending?.() &&
@@ -142,14 +142,14 @@ async function drawThroughUi(page, faultMode) {
     const engine = window.SVGStudioDocumentEngine;
     const geometry = window.SVGStudioPenGeometryWorker.getState();
     const preview = window.SVGStudioPenPreviewRenderer?.getState?.() || null;
-    const node = document.querySelector('#artboard > svg:not(.svgstudio-selection-overlay) path[data-svgstudio-pen-engine="unified"]');
+    const node = document.querySelector('#artboard > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist) path[data-svgstudio-pen-engine="unified"]');
     let sampleCount = 0;
     try { sampleCount = JSON.parse(node?.getAttribute('data-svgstudio-stroke-points') || '[]').length; } catch (_) {}
     return {
       state: engine.getState(),
       geometry,
       preview,
-      pathCount: document.querySelectorAll('#artboard > svg:not(.svgstudio-selection-overlay) path[data-svgstudio-pen-engine="unified"]').length,
+      pathCount: document.querySelectorAll('#artboard > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist) path[data-svgstudio-pen-engine="unified"]').length,
       sampleCount,
       pathDataLength: node?.getAttribute('d')?.length || 0,
       geometryMessages: window.__svgstudioE2E.geometryMessages,
@@ -181,7 +181,7 @@ async function drawThroughUi(page, faultMode) {
   }, { timeout: 5000 });
   await page.locator('#undoBtn').click();
   await page.waitForFunction(() => {
-    return document.querySelectorAll('#artboard > svg:not(.svgstudio-selection-overlay) path[data-svgstudio-pen-engine="unified"]').length === 0 &&
+    return document.querySelectorAll('#artboard > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist) path[data-svgstudio-pen-engine="unified"]').length === 0 &&
       Number(window.SVGStudioDocumentEngine?.getState?.().redoCount) > 0;
   }, { timeout: 5000 });
 
@@ -192,13 +192,13 @@ async function drawThroughUi(page, faultMode) {
   await page.locator('#redoBtn').click();
   await page.waitForFunction(() => {
     const engine = window.SVGStudioDocumentEngine;
-    return document.querySelectorAll('#artboard > svg:not(.svgstudio-selection-overlay) path[data-svgstudio-pen-engine="unified"]').length === 1 &&
+    return document.querySelectorAll('#artboard > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist) path[data-svgstudio-pen-engine="unified"]').length === 1 &&
       engine?.getState?.().historyAligned === true;
   }, { timeout: 5000 });
 
   const afterHistory = await page.evaluate(() => ({
     engine: window.SVGStudioDocumentEngine.getState(),
-    pathCount: document.querySelectorAll('#artboard > svg:not(.svgstudio-selection-overlay) path[data-svgstudio-pen-engine="unified"]').length,
+    pathCount: document.querySelectorAll('#artboard > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist) path[data-svgstudio-pen-engine="unified"]').length,
     pending: window.SVGStudioPenGeometryWorker.getState().pending,
   }));
   assert.equal(afterHistory.pathCount, 1, 'Redo must restore the committed vector path');
