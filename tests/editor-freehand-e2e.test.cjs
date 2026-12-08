@@ -627,6 +627,129 @@ async function verifyAllPresetGeometryParity(page, { exerciseFailure = false } =
   };
 }
 
+async function verifySymmetryCommitUi(page) {
+  await page.locator('#tools2d [data-tool="鉛筆"]').click();
+  await page.waitForFunction(() => window.SVGStudioDocumentEngine?.getState?.().tool === '鉛筆');
+  const root = page.locator('#artboard > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist)');
+  const bounds = await root.boundingBox();
+  assert.ok(bounds, 'The symmetry test requires a measurable SVG canvas');
+  const start = { x: bounds.x + bounds.width * .27, y: bounds.y + bounds.height * .36 };
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  for (let i = 1; i <= 12; i++) {
+    const t = i / 12;
+    await page.mouse.move(start.x + bounds.width * .16 * t,
+      start.y + Math.sin(t * Math.PI * 1.5) * bounds.height * .025, { steps: 2 });
+  }
+  await page.mouse.up();
+  await page.waitForFunction(() => Boolean(window.SVGStudioDocumentEngine?.getActiveSvg?.()
+    ?.querySelector('g[data-svgstudio-symmetry="true"] path[data-svgstudio-pen-engine="unified"]')), { timeout: 10000 });
+  const committed = await page.evaluate(() => {
+    const svg = window.SVGStudioDocumentEngine.getActiveSvg();
+    const group = svg.querySelector('g[data-svgstudio-symmetry="true"]');
+    const paths = [...(group?.querySelectorAll(':scope > path[data-svgstudio-pen-engine="unified"]') || [])];
+    const points = paths.map(node => JSON.parse(node.getAttribute('data-svgstudio-stroke-points') || '[]'));
+    const style = paths.map(node => JSON.parse(node.getAttribute('data-svgstudio-stroke-style') || '{}'));
+    let maxMirrorError = 0;
+    if (points.length === 2 && points[0].length === points[1].length) {
+      for (let i = 0; i < points[0].length; i++) {
+        maxMirrorError = Math.max(maxMirrorError,
+          Math.abs(points[0][i].x + points[1][i].x - 1200),
+          Math.abs(points[0][i].y - points[1][i].y));
+      }
+    } else maxMirrorError = Infinity;
+    return {
+      groupCount: svg.querySelectorAll('g[data-svgstudio-symmetry="true"]').length,
+      pathCount: paths.length, pointCounts: points.map(items => items.length),
+      styleSymmetry: style.map(item => ({ x: item.symmetryX, y: item.symmetryY, radial: item.radial })),
+      maxMirrorError, state: window.SVGStudioDocumentEngine.getState(),
+    };
+  });
+  assert.equal(committed.groupCount, 1);
+  assert.equal(committed.pathCount, 2, 'Left-right symmetry must commit two editable paths');
+  assert.ok(committed.pointCounts.every(count => count >= 4));
+  assert.ok(committed.styleSymmetry.every(item => item.x === true && item.y === false));
+  assert.ok(committed.maxMirrorError < .02, 'Committed metadata must mirror around the artboard center');
+  assert.equal(committed.state.historyAligned, true);
+  await page.locator('#undoBtn').click();
+  await page.waitForFunction(() => !document.querySelector('#artboard > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist) g[data-svgstudio-symmetry="true"]'));
+  await page.locator('#redoBtn').click();
+  await page.waitForFunction(() => document.querySelectorAll('#artboard > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist) g[data-svgstudio-symmetry="true"] path').length === 2);
+  assert.equal((await page.evaluate(() => window.SVGStudioDocumentEngine.getState())).historyAligned, true);
+  return { scenario:'symmetry-ui-commit-undo-redo',pathCount:committed.pathCount,pointCounts:committed.pointCounts,maxMirrorError:committed.maxMirrorError,undoRedo:'passed' };
+}
+
+async function verifyVectorEraserSplitUi(page) {
+  await page.locator('#tools2d [data-tool="鉛筆"]').click();
+  await page.waitForFunction(() => window.SVGStudioDocumentEngine?.getState?.().tool === '鉛筆');
+  const root = page.locator('#artboard > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist)');
+  const bounds = await root.boundingBox();
+  assert.ok(bounds, 'The eraser test requires a measurable SVG canvas');
+  const y = bounds.y + bounds.height * .52, startX = bounds.x + bounds.width * .18, endX = bounds.x + bounds.width * .82;
+  await page.mouse.move(startX, y);
+  await page.mouse.down();
+  for (let i = 1; i <= 24; i++) {
+    const t = i / 24;
+    await page.mouse.move(startX + (endX - startX) * t, y + Math.sin(t * Math.PI * 3) * 1.3, { steps: 2 });
+  }
+  await page.mouse.up();
+  await page.waitForFunction(() => {
+    const svg = window.SVGStudioDocumentEngine?.getActiveSvg?.();
+    return Boolean(svg?.querySelector('path[data-svgstudio-pen-engine="unified"][data-svgstudio-stroke-points]')) &&
+      window.SVGStudioPenGeometryWorker?.getState?.().pending === 0;
+  }, { timeout: 10000 });
+  const original = await page.evaluate(() => {
+    const svg = window.SVGStudioDocumentEngine.getActiveSvg();
+    const paths = [...svg.querySelectorAll('path[data-svgstudio-pen-engine="unified"][data-svgstudio-stroke-points]')];
+    return { count: paths.length, d: paths[0]?.getAttribute('d') || '',
+      points: JSON.parse(paths[0]?.getAttribute('data-svgstudio-stroke-points') || '[]').length,
+      historyAligned: window.SVGStudioDocumentEngine.getState().historyAligned };
+  });
+  assert.equal(original.count, 1);
+  assert.ok(original.points >= 8);
+  await page.locator('#tools2d [data-tool="消しゴム"]').click();
+  await page.waitForFunction(() => window.SVGStudioDocumentEngine?.getState?.().tool === '消しゴム');
+  const eraserSize = page.locator('#svgstudioToolOptions input[type="range"]').first();
+  await eraserSize.evaluate(input => {
+    input.value = '64';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const eraseX = bounds.x + bounds.width * .5;
+  await page.mouse.move(eraseX, bounds.y + bounds.height * .28);
+  await page.mouse.down();
+  for (let i = 1; i <= 14; i++) {
+    const t = i / 14;
+    await page.mouse.move(eraseX + Math.sin(t * Math.PI) * 1.1,
+      bounds.y + bounds.height * (.28 + .46 * t), { steps: 2 });
+  }
+  await page.mouse.up();
+  await page.waitForFunction(() => {
+    const svg = window.SVGStudioDocumentEngine?.getActiveSvg?.();
+    return (svg?.querySelectorAll('path[data-svgstudio-pen-engine="unified"][data-svgstudio-stroke-points]').length || 0) >= 2;
+  }, { timeout: 10000 });
+  const split = await page.evaluate(() => {
+    const svg = window.SVGStudioDocumentEngine.getActiveSvg();
+    const paths = [...svg.querySelectorAll('path[data-svgstudio-pen-engine="unified"][data-svgstudio-stroke-points]')];
+    return { count: paths.length,
+      pointCounts: paths.map(node => JSON.parse(node.getAttribute('data-svgstudio-stroke-points') || '[]').length),
+      historyAligned: window.SVGStudioDocumentEngine.getState().historyAligned };
+  });
+  assert.ok(split.count >= 2, 'The vector eraser must split a freehand path');
+  assert.ok(split.pointCounts.every(count => count >= 2));
+  assert.equal(split.historyAligned, true);
+  await page.locator('#undoBtn').click();
+  await page.waitForFunction(() => window.SVGStudioDocumentEngine?.getActiveSvg?.()
+    ?.querySelectorAll('path[data-svgstudio-pen-engine="unified"][data-svgstudio-stroke-points]').length === 1);
+  const restoredD = await page.locator('#artboard > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist) path[data-svgstudio-pen-engine="unified"]').first().getAttribute('d');
+  assert.equal(restoredD, original.d, 'Undo must restore the exact pre-erase path');
+  await page.locator('#redoBtn').click();
+  await page.waitForFunction(() => (window.SVGStudioDocumentEngine?.getActiveSvg?.()
+    ?.querySelectorAll('path[data-svgstudio-pen-engine="unified"][data-svgstudio-stroke-points]').length || 0) >= 2);
+  assert.equal((await page.evaluate(() => window.SVGStudioDocumentEngine.getState())).historyAligned, true);
+  return { scenario:'vector-eraser-split-undo-redo',originalInputPoints:original.points,resultingFragments:split.count,
+    fragmentPointCounts:split.pointCounts,undoRestoredExactPath:true,redoRestoredFragments:true };
+}
+
 async function verifyDiagnosticUiAndGeometryParity(page) {
   const metricsToggle = page.locator('#svgstudioFrameMetricsToggle');
   try {
@@ -837,6 +960,39 @@ async function runEngine(config, origin, scenarios) {
       const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
       try {
         await context.addInitScript(testInitScript());
+        await context.addInitScript("localStorage.setItem('svgStudio.vectorPen.v2', JSON.stringify({symmetryX:true,symmetryY:false,radial:1}));");
+        const page = await context.newPage();
+        const pageErrors = [];
+        page.on('pageerror', error => pageErrors.push(error.message));
+        await waitForApplication(page, origin);
+        await createBlankProject(page, 'E2E-Chromium-symmetry-stroke');
+        const symmetry = await verifySymmetryCommitUi(page);
+        assert.deepEqual(pageErrors, [], 'The actual symmetry UI flow must not raise uncaught page errors');
+        results.push({ engine: config.name, ...symmetry });
+      } finally {
+        await context.close();
+      }
+    }
+    if (config.name === 'Chromium') {
+      const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+      try {
+        await context.addInitScript(testInitScript());
+        const page = await context.newPage();
+        const pageErrors = [];
+        page.on('pageerror', error => pageErrors.push(error.message));
+        await waitForApplication(page, origin);
+        await createBlankProject(page, 'E2E-Chromium-vector-eraser');
+        const eraser = await verifyVectorEraserSplitUi(page);
+        assert.deepEqual(pageErrors, [], 'The actual vector eraser UI flow must not raise uncaught page errors');
+        results.push({ engine: config.name, ...eraser });
+      } finally {
+        await context.close();
+      }
+    }
+    if (config.name === 'Chromium') {
+      const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+      try {
+        await context.addInitScript(testInitScript());
         const page = await context.newPage();
         const pageErrors = [];
         page.on('pageerror', error => pageErrors.push(error.message));
@@ -906,7 +1062,7 @@ async function main() {
       suite: 'svgstudio-freehand-editor-ui-e2e',
       scenarios: results.length,
       results,
-      note: 'Uses actual editor UI controls for project creation, freehand input, Worker lifecycle diagnostics and stability regression; compares preview, synchronous fallback and Worker path strings across all seven built-in presets, three seeded custom presets and three deterministic point fixtures in Chromium and WebKit. It also runs the production OffscreenCanvas preview worker source with the real streaming compressor and compares full-resolution 320x180 RGBA buffers against raw-point SVG raster output for seven fixtures per preset (straight, curve, arc, micro-vibration, pressure/tilt peaks, mirror-X and four-way radial symmetry) representing 1s, 5s and 15s nominal durations, including visible-pixel RGB error and symmetric chamfer contour distance. Chromium also verifies all presets through an injected Worker failure and after Worker recreation. Error/lifecycle events are dispatched by the test, not naturally emitted by the browser; it is not Apple Pencil input or physical iPad Safari validation.',
+      note: 'Uses actual editor UI controls for project creation, freehand input, left-right symmetry commit, vector eraser splitting, Undo/Redo, Worker lifecycle diagnostics and stability regression; compares preview, synchronous fallback and Worker path strings across all seven built-in presets, three seeded custom presets and three deterministic point fixtures in Chromium and WebKit. It also runs the production OffscreenCanvas preview worker source with the real streaming compressor and compares full-resolution 320x180 RGBA buffers against raw-point SVG raster output for seven fixtures per preset (straight, curve, arc, micro-vibration, pressure/tilt peaks, mirror-X and four-way radial symmetry) representing 1s, 5s and 15s nominal durations, including visible-pixel RGB error and symmetric chamfer contour distance. Chromium also verifies all presets through an injected Worker failure and after Worker recreation. Error/lifecycle events are dispatched by the test, not naturally emitted by the browser; it is not Apple Pencil input or physical iPad Safari validation.',
     }));
   } finally {
     await new Promise(resolve => server.close(resolve));
