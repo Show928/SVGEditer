@@ -22,7 +22,7 @@ jobs:
         run: |
           npm install --no-save --no-package-lock playwright@1.65.2
           npx playwright install --with-deps chromium webkit
-      - name: Run production Geometry Worker Chromium integration tests
+      - name: Run production Geometry Worker browser integration tests
         run: node tests/geometry-worker-browser.test.cjs
       - name: Extract inline JavaScript and validate syntax
         shell: bash
