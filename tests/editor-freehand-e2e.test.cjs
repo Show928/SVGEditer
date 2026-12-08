@@ -463,6 +463,136 @@ async function verifySaveWaitsForFinalizationAndProjectSwitch(page, originalProj
   };
 }
 
+async function verifyDiagnosticUiAndGeometryParity(page) {
+  const metricsToggle = page.locator('#svgstudioFrameMetricsToggle');
+  await metricsToggle.waitFor({ state: 'visible', timeout: 10000 });
+  await metricsToggle.click();
+  await page.waitForFunction(() => Boolean(
+    document.querySelector('#svgstudioWorkerLifecycleDiagnostics .svgstudio-worker-lifecycle-actions button') &&
+    document.querySelector('#svgstudioStabilityRegression .svgstudio-stability-actions button')
+  ), { timeout: 10000 });
+
+  await page.locator('#svgstudioWorkerLifecycleDiagnostics .svgstudio-worker-lifecycle-actions button').first().click();
+  await page.waitForFunction(() => {
+    const state = window.SVGStudioWorkerLifecycleDiagnostics?.getState?.();
+    return Boolean(state?.hasReport && !state.running);
+  }, { timeout: 20000 });
+
+  const workerReport = await page.evaluate(() => {
+    const report = window.SVGStudioWorkerLifecycleDiagnostics.getState().report;
+    return {
+      overall: report.overall,
+      tests: report.tests,
+      uiRows: document.querySelectorAll('#svgstudioWorkerLifecycleDiagnostics .svgstudio-worker-lifecycle-result').length,
+      badge: document.querySelector('#svgstudioWorkerLifecycleDiagnostics .svgstudio-worker-lifecycle-badge')?.textContent || '',
+      productionPendingBefore: report.production?.geometryBefore?.pending ?? null,
+      productionPendingAfter: report.production?.geometryAfter?.pending ?? null,
+      privacy: report.privacy,
+    };
+  });
+  assert.notEqual(workerReport.overall, 'failed', 'The Worker lifecycle diagnostic UI must not report a failed run');
+  const requiredWorkerTests = [
+    'Worker往復通信',
+    '並列要求・キュー上限',
+    '遅延応答処理',
+    'Worker異常検知・終了処理',
+    'Worker再生成',
+    '応答タイムアウト・破棄',
+    '終了時の保留要求解放',
+    '反復生成・終了',
+    '本番Pen Geometry Worker復旧ポリシー',
+    '本番Worker読み取り確認',
+  ];
+  for (const name of requiredWorkerTests) {
+    const test = workerReport.tests.find(item => item.name === name);
+    assert.ok(test, 'The Worker diagnostic UI must report ' + name);
+    assert.equal(test.state, 'pass', name + ' must pass');
+  }
+  assert.equal(workerReport.uiRows, workerReport.tests.length, 'Every diagnostic result must be rendered in the actual UI');
+  assert.equal(workerReport.productionPendingAfter, 0, 'The read-only production Worker diagnostic must leave no pending geometry request');
+  assert.equal(workerReport.privacy.rawPointerCoordinatesStored, false);
+  assert.equal(workerReport.privacy.artworkContentExported, false);
+  assert.equal(workerReport.privacy.automaticNetworkUpload, false);
+
+  const normalParity = await page.evaluate(async () => {
+    window.__svgstudioE2E.fault = 'normal';
+    return await window.SVGStudioPenEngine.runGeometryWorkerSelfTest();
+  });
+  assert.equal(normalParity.ok, true, 'The production Worker must return valid geometry for the fixed parity fixture');
+  assert.equal(normalParity.usedWorker, true, 'The parity fixture must use the production Geometry Worker');
+  assert.equal(normalParity.mainThreadParity, true, 'Worker output must exactly match synchronous fallback output for the same sample points and style');
+
+  const stateBeforeFallback = await page.evaluate(() => window.SVGStudioPenGeometryWorker.getState());
+  const fallbackParity = await page.evaluate(async () => {
+    window.__svgstudioE2E.fault = 'error';
+    return await window.SVGStudioPenEngine.runGeometryWorkerSelfTest();
+  });
+  assert.equal(fallbackParity.ok, true, 'The same fixed sample and style must remain valid when the Worker fails');
+  assert.equal(fallbackParity.usedWorker, false, 'Injected Worker error must route the fixture through synchronous fallback');
+  assert.equal(fallbackParity.mainThreadParity, true, 'Fallback path validity must be retained for the exact same sample points and style');
+  assert.ok(fallbackParity.state.workerErrors > stateBeforeFallback.workerErrors, 'The production Geometry Worker error must be recorded');
+  assert.equal(fallbackParity.state.pending, 0, 'Fallback must settle every production Geometry Worker request');
+
+  await page.evaluate(() => { window.__svgstudioE2E.fault = 'normal'; });
+  await page.waitForTimeout(380);
+  const recoveredParity = await page.evaluate(async () => await window.SVGStudioPenEngine.runGeometryWorkerSelfTest());
+  assert.equal(recoveredParity.ok, true, 'Recovered Worker geometry must remain valid');
+  assert.equal(recoveredParity.usedWorker, true, 'A fresh production Geometry Worker must be used after fallback');
+  assert.equal(recoveredParity.mainThreadParity, true, 'Recovered Worker output must exactly match fallback output');
+  assert.ok(recoveredParity.state.workerRestarts > fallbackParity.state.workerRestarts, 'The failed production Worker generation must be replaced');
+
+  const stabilityButton = page.locator('#svgstudioStabilityRegression .svgstudio-stability-actions button').first();
+  await stabilityButton.click();
+  await page.waitForFunction(() => {
+    const state = window.SVGStudioStabilityRegressionSuite?.getState?.();
+    return Boolean(state?.hasReport && !state.running);
+  }, { timeout: 30000 });
+  const stabilityReport = await page.evaluate(() => {
+    const report = window.SVGStudioStabilityRegressionSuite.getState().report;
+    return {
+      overall: report.overall,
+      durationMs: report.durationMs,
+      tests: report.tests,
+      uiRows: document.querySelectorAll('#svgstudioStabilityRegression .svgstudio-stability-result').length,
+      status: document.querySelector('#svgstudioStabilityRegression .svgstudio-stability-status')?.textContent || '',
+    };
+  });
+  assert.notEqual(stabilityReport.overall, 'failed', 'The actual stability regression UI must complete without failure');
+  const parityTest = stabilityReport.tests.find(item => item.name === 'Pen Geometry Worker 反復処理');
+  assert.ok(parityTest, 'The stability UI must expose its production Worker geometry parity run');
+  assert.equal(parityTest.state, 'pass', 'All repeated Worker/fallback geometry comparisons must pass');
+  assert.match(parityTest.detail, /18回の形状生成・同期フォールバック照合に成功/);
+  assert.match(parityTest.detail, /Worker実行 18回/);
+  assert.match(parityTest.detail, /保留0/);
+  const restoredTest = stabilityReport.tests.find(item => item.name === '作品・履歴の最終整合性');
+  assert.equal(restoredTest?.state, 'pass', 'The diagnostic suite must restore the blank project and history exactly');
+  assert.equal(stabilityReport.uiRows, stabilityReport.tests.length, 'Every stability regression result must be rendered in the actual UI');
+
+  const finalDocument = await page.evaluate(() => ({
+    pathCount: document.querySelectorAll('#artboard > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist) path[data-svgstudio-pen-engine="unified"]').length,
+    pending: window.SVGStudioPenGeometryWorker.getState().pending,
+    historyAligned: window.SVGStudioDocumentEngine.getState().historyAligned,
+  }));
+  assert.equal(finalDocument.pathCount, 0, 'Diagnostic UI runs must not leave a synthetic drawing in the current project');
+  assert.equal(finalDocument.pending, 0, 'Diagnostic UI runs must leave no pending production Worker request');
+  assert.equal(finalDocument.historyAligned, true, 'The diagnostic suite must leave history aligned');
+
+  return {
+    scenario: 'diagnostic-ui-and-geometry-parity',
+    workerDiagnosticTests: workerReport.tests.length,
+    workerDiagnosticOverall: workerReport.overall,
+    workerDiagnosticUiRows: workerReport.uiRows,
+    fixedFixtureWorkerParity: normalParity.mainThreadParity,
+    fixedFixtureFallbackAfterInjectedError: fallbackParity.ok && !fallbackParity.usedWorker,
+    recoveredWorkerParity: recoveredParity.mainThreadParity,
+    stabilityRegressionTests: stabilityReport.tests.length,
+    workerParityRepeats: 18,
+    stabilityRegressionOverall: stabilityReport.overall,
+    projectRestored: restoredTest.state === 'pass',
+    diagnosticPathsLeftBehind: finalDocument.pathCount,
+  };
+}
+
 async function runEngine(config, origin, scenarios) {
   const browser = await config.engine.launch({ headless: true, ...config.launchOptions });
   const results = [];
@@ -510,6 +640,22 @@ async function runEngine(config, origin, scenarios) {
         await context.close();
       }
     }
+    if (config.name === 'Chromium') {
+      const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+      try {
+        await context.addInitScript(testInitScript());
+        const page = await context.newPage();
+        const pageErrors = [];
+        page.on('pageerror', error => pageErrors.push(error.message));
+        await waitForApplication(page, origin);
+        await createBlankProject(page, 'E2E-Chromium-diagnostic-ui');
+        const diagnostic = await verifyDiagnosticUiAndGeometryParity(page);
+        assert.deepEqual(pageErrors, [], 'The diagnostic and parity UI flows must not raise uncaught page errors');
+        results.push({ engine: config.name, ...diagnostic });
+      } finally {
+        await context.close();
+      }
+    }
   } finally {
     await browser.close();
   }
@@ -546,7 +692,7 @@ async function main() {
       suite: 'svgstudio-freehand-editor-ui-e2e',
       scenarios: results.length,
       results,
-      note: 'Uses the actual project creation modal, pen toolbar, browser-generated mouse PointerEvents, production Geometry Worker, dispatched Worker EventTarget failures, stale-message isolation, simulated freeze/resume lifecycle events, SVG commit and Undo/Redo controls. Error/lifecycle events are dispatched by the test, not naturally emitted by the browser; it is not Apple Pencil input or physical iPad Safari validation.',
+      note: 'Uses actual editor UI controls for project creation, freehand input, Worker lifecycle diagnostics and stability regression; verifies exact Worker/synchronous-fallback path equality for a fixed synthetic point/style fixture and after an injected Worker failure. Error/lifecycle events are dispatched by the test, not naturally emitted by the browser; it is not Apple Pencil input or physical iPad Safari validation.',
     }));
   } finally {
     await new Promise(resolve => server.close(resolve));
