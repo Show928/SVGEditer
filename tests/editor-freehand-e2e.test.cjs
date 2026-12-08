@@ -532,13 +532,17 @@ async function verifyAllPresetGeometryParity(page, { exerciseFailure = false } =
     assert.equal(previewRaster.trials.length, 30, 'Each preset must have three counterbalanced raster trials');
     assert.equal(previewRaster.configuration.canvas.maskWidth, 320, 'Raster parity must sample the full canvas width');
     assert.equal(previewRaster.configuration.canvas.maskHeight, 180, 'Raster parity must sample the full canvas height');
-    assert.equal(previewRaster.configuration.canvas.pixelComparison, 'full-resolution alpha mask');
-    assert.equal(previewRaster.configuration.canvas.threshold, 16);
+    assert.equal(previewRaster.configuration.canvas.pixelComparison, 'full-resolution RGBA plus alpha mask');
+    assert.equal(previewRaster.configuration.canvas.alphaThreshold, 16);
+    assert.equal(previewRaster.configuration.colorMetrics.rgbPixelMismatchThreshold, 4);
+    assert.equal(previewRaster.configuration.contourMetrics.method, 'symmetric 8-neighbor chamfer distance transform');
     assert.ok(previewRaster.trials.every(row =>
       row.workerSourcePointCount === row.inputPointCount &&
       row.workerPointCount > 0 && row.workerPointCount <= row.inputPointCount &&
-      row.pixelMaskUnion > 0
-    ), 'The preview Worker must process all source points, use the streaming compressor and produce a non-empty pixel mask');
+      row.pixelMaskUnion > 0 &&
+      [row.alphaMae,row.rgbMaeVisible,row.rgbPixelMismatchPercent,row.contourMeanDistancePx,row.contourP95DistancePx,row.contourMaxDistancePx].every(Number.isFinite) &&
+      row.workerContourPixels > 0 && row.svgContourPixels > 0
+    ), 'Every preview trial must report full RGBA error and symmetric contour-distance metrics');
     assert.ok(previewRaster.trials.some(row => row.workerPointCount < row.inputPointCount),
       'At least one preview profile must exercise actual streaming point compression');
   } else if (page.context().browser()?.browserType().name() === 'chromium') {
@@ -578,6 +582,11 @@ async function verifyAllPresetGeometryParity(page, { exerciseFailure = false } =
       trials: previewRaster.trials.length,
       minPixelMaskIoUP50: Math.min(...previewRaster.profiles.map(item => item.pixelMaskIoUP50 ?? 0)),
       maxPixelMaskMismatchP95: Math.max(...previewRaster.profiles.map(item => item.pixelMaskMismatchP95 ?? 100)),
+      maxRgbMaeVisibleP95: Math.max(...previewRaster.profiles.map(item => item.rgbMaeVisibleP95 ?? 255)),
+      maxRgbPixelMismatchP95: Math.max(...previewRaster.profiles.map(item => item.rgbPixelMismatchP95 ?? 100)),
+      maxContourMeanDistanceP95: Math.max(...previewRaster.profiles.map(item => item.contourMeanDistanceP95 ?? 999)),
+      maxContourP95DistanceP95: Math.max(...previewRaster.profiles.map(item => item.contourP95DistanceP95 ?? 999)),
+      maxContourMaxDistanceP95: Math.max(...previewRaster.profiles.map(item => item.contourMaxDistanceP95 ?? 999)),
       medianPreviewPointReduction: previewRaster.profiles.reduce((sum, item) => sum + (item.workerReductionPercentP50 || 0), 0) / previewRaster.profiles.length,
     },
   };
@@ -862,7 +871,7 @@ async function main() {
       suite: 'svgstudio-freehand-editor-ui-e2e',
       scenarios: results.length,
       results,
-      note: 'Uses actual editor UI controls for project creation, freehand input, Worker lifecycle diagnostics and stability regression; compares preview, synchronous fallback and Worker path strings across all seven built-in presets, three seeded custom presets and three deterministic point fixtures in Chromium and WebKit. It also runs the production OffscreenCanvas preview worker source with the real streaming compressor and compares full-resolution 320x180 alpha masks against raw-point SVG raster output across all presets where canvas transfer is supported. Chromium also verifies all presets through an injected Worker failure and after Worker recreation. Error/lifecycle events are dispatched by the test, not naturally emitted by the browser; it is not Apple Pencil input or physical iPad Safari validation.',
+      note: 'Uses actual editor UI controls for project creation, freehand input, Worker lifecycle diagnostics and stability regression; compares preview, synchronous fallback and Worker path strings across all seven built-in presets, three seeded custom presets and three deterministic point fixtures in Chromium and WebKit. It also runs the production OffscreenCanvas preview worker source with the real streaming compressor and compares full-resolution 320x180 RGBA buffers against raw-point SVG raster output, including visible-pixel RGB error and symmetric chamfer contour distance. Chromium also verifies all presets through an injected Worker failure and after Worker recreation. Error/lifecycle events are dispatched by the test, not naturally emitted by the browser; it is not Apple Pencil input or physical iPad Safari validation.',
     }));
   } finally {
     await new Promise(resolve => server.close(resolve));
