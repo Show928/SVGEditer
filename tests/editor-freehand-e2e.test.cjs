@@ -305,6 +305,132 @@ async function drawRecoveryStroke(page, scenario) {
   };
 }
 
+async function verifyFreehandCancellationUi(page) {
+  const cancellationRuns = [];
+  for (const eventType of ['pointercancel', 'lostpointercapture']) {
+    await page.locator('#tools2d [data-tool="鉛筆"]').click();
+    await page.waitForFunction(() => window.SVGStudioDocumentEngine?.getState?.().tool === '鉛筆', { timeout: 5000 });
+
+    const root = page.locator('#artboard > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist)');
+    const bounds = await root.boundingBox();
+    assert.ok(bounds, 'The cancellation scenario requires an active SVG canvas');
+
+    await page.evaluate(() => {
+      window.__svgstudioE2E.cancelPointerId = null;
+      const svg = document.querySelector('#artboard > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist)');
+      svg.addEventListener('pointerdown', event => {
+        if (event.button === 0 && window.__svgstudioE2E.cancelPointerId === null) {
+          window.__svgstudioE2E.cancelPointerId = event.pointerId;
+        }
+      }, { capture: true, once: true });
+    });
+
+    const start = {
+      x: bounds.x + bounds.width * (eventType === 'pointercancel' ? 0.24 : 0.62),
+      y: bounds.y + bounds.height * 0.38,
+    };
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    for (const [dx, dy] of [[15, 8], [32, 21], [54, 12], [77, 31]]) {
+      await page.mouse.move(start.x + dx, start.y + dy, { steps: 2 });
+    }
+
+    const active = await page.evaluate(() => ({
+      pointerId: window.__svgstudioE2E.cancelPointerId,
+      activeInteractions: window.SVGStudioFramePriority?.getState?.().activeInteractions || [],
+      paths: document.querySelectorAll('#artboard > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist) path[data-svgstudio-pen-engine="unified"]').length,
+      geometryPending: window.SVGStudioPenGeometryWorker?.getState?.().pending ?? -1,
+    }));
+    assert.ok(Number.isInteger(active.pointerId), 'The browser pointer ID must be captured for the synthetic cancellation');
+    assert.ok(active.activeInteractions.some(([name]) => name === 'pen-stroke'),
+      'The pen-stroke interaction must be active before cancellation');
+    assert.equal(active.paths, 0, 'No final SVG path may exist before the stroke is committed');
+    assert.equal(active.geometryPending, 0, 'A draft stroke must not leave a geometry request pending');
+
+    await page.evaluate(({ pointerId, eventType }) => {
+      const svg = document.querySelector('#artboard > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist)');
+      const eventInit = {
+        bubbles: true,
+        cancelable: false,
+        pointerId,
+        pointerType: 'mouse',
+        isPrimary: true,
+        clientX: 400,
+        clientY: 300,
+        button: -1,
+        buttons: 0,
+      };
+      svg.dispatchEvent(new PointerEvent(eventType, eventInit));
+      // A native cancel is commonly followed by capture loss. Dispatch the
+      // follow-up explicitly so the lifecycle's duplicate-cleanup guard is tested.
+      if (eventType === 'pointercancel') {
+        svg.dispatchEvent(new PointerEvent('lostpointercapture', eventInit));
+      }
+    }, { pointerId: active.pointerId, eventType });
+
+    await page.mouse.up();
+    await page.waitForFunction(pointerId => {
+      const engine = window.SVGStudioDocumentEngine?.getState?.();
+      const geometry = window.SVGStudioPenGeometryWorker?.getState?.();
+      const preview = window.SVGStudioPenPreviewRenderer?.getState?.();
+      const frame = window.SVGStudioFramePriority?.getState?.();
+      const svg = document.querySelector('#artboard > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist)');
+      return Boolean(
+        engine && engine.historyAligned && engine.penFinalizationPending === false &&
+        geometry && geometry.pending === 0 &&
+        preview && preview.pendingRender === false && preview.pendingOperationCount === 0 && preview.visibleContent === false &&
+        frame && !frame.activeInteractions.some(([name]) => name === 'pen-stroke') &&
+        svg && !svg.hasPointerCapture(pointerId) &&
+        svg.querySelectorAll('path[data-svgstudio-pen-engine="unified"]').length === 0
+      );
+    }, active.pointerId, { timeout: 5000 });
+
+    const cleaned = await page.evaluate(pointerId => {
+      const engine = window.SVGStudioDocumentEngine.getState();
+      const geometry = window.SVGStudioPenGeometryWorker.getState();
+      const preview = window.SVGStudioPenPreviewRenderer.getState();
+      const frame = window.SVGStudioFramePriority.getState();
+      const svg = document.querySelector('#artboard > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist)');
+      return {
+        historyAligned: engine.historyAligned,
+        undoCount: engine.undoCount,
+        redoCount: engine.redoCount,
+        penFinalizationPending: engine.penFinalizationPending,
+        geometryPending: geometry.pending,
+        previewPendingRender: preview.pendingRender,
+        previewPendingOperations: preview.pendingOperationCount,
+        previewVisibleContent: preview.visibleContent,
+        activeInteractions: frame.activeInteractions,
+        pointerCaptureRetained: svg.hasPointerCapture(pointerId),
+        pathCount: svg.querySelectorAll('path[data-svgstudio-pen-engine="unified"]').length,
+        geometryMessages: window.__svgstudioE2E.geometryMessages,
+      };
+    }, active.pointerId);
+    assert.equal(cleaned.historyAligned, true, 'Cancellation must preserve history alignment');
+    assert.equal(cleaned.penFinalizationPending, false);
+    assert.equal(cleaned.geometryPending, 0);
+    assert.equal(cleaned.previewPendingRender, false);
+    assert.equal(cleaned.previewPendingOperations, 0);
+    assert.equal(cleaned.previewVisibleContent, false);
+    assert.equal(cleaned.activeInteractions.some(([name]) => name === 'pen-stroke'), false);
+    assert.equal(cleaned.pointerCaptureRetained, false);
+    assert.equal(cleaned.pathCount, 0, 'Cancelled draft geometry must not be committed');
+    assert.equal(cleaned.geometryMessages, active.geometryPending,
+      'Cancelling a draft must not submit final geometry to the Geometry Worker');
+    cancellationRuns.push({ eventType, pointerId: active.pointerId, cleanup: cleaned });
+  }
+
+  const recovery = await drawThroughUi(page, 'normal');
+  assert.ok(recovery.pathCount >= 1, 'A new stroke must commit after both cancellation paths');
+  return {
+    scenario: 'freehand-pointer-cancel-and-lost-capture-recovery',
+    cancellationRuns,
+    recoveryPathCount: recovery.pathCount,
+    recoveryWorkerJobs: recovery.geometry.workerJobs,
+    undoRedo: recovery.undoRedo,
+  };
+}
+
 async function verifyFreezeResumeRecovery(page) {
   const before = await page.evaluate(() => ({
     state: window.SVGStudioPenGeometryWorker.getState(),
@@ -985,6 +1111,22 @@ async function runEngine(config, origin, scenarios) {
         await drawThroughUi(page, 'normal');
         const lifecycle = await verifyFreezeResumeRecovery(page);
         results.push({ engine: config.name, scenario: 'freeze-resume-worker-recovery', ...lifecycle });
+      } finally {
+        await context.close();
+      }
+    }
+    if (config.name === 'Chromium') {
+      const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+      try {
+        await context.addInitScript(testInitScript());
+        const page = await context.newPage();
+        const pageErrors = [];
+        page.on('pageerror', error => pageErrors.push(error.message));
+        await waitForApplication(page, origin);
+        await createBlankProject(page, 'E2E-Chromium-pointer-cancel-recovery');
+        const cancellation = await verifyFreehandCancellationUi(page);
+        assert.deepEqual(pageErrors, [], 'Pointer cancellation and recovery must not raise uncaught page errors');
+        results.push({ engine: config.name, ...cancellation });
       } finally {
         await context.close();
       }
