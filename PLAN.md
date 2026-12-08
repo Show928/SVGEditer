@@ -17,8 +17,8 @@ v295.3.2 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 |---|---|---|
 | 入力サンプル | coalesced sample と PointerEvent終端サンプルを収集 | iPad実機で cancel / lost-capture / touch干渉を確認 |
 | プレビュー | OffscreenCanvas Worker とSVG fallbackを用意 | iPad実機で遅延・長時間負荷を測定 |
-| 品質圧縮 | 多チャンネル誤差、48点逐次窓、固定点数上限なし。標準7種＋CIカスタム3種でWorker／fallback／SVGパス一致、および圧縮OffscreenCanvasプレビューのアルファマスク比較をChromium・WebKitで検査 | 全解像度画素差、より多様な曲線・微振動・高密度／長時間入力 |
-| 最終SVG | 圧縮前の採用入力点から生成。10プリセット×3 fixtureでpreview path・fallback・Worker path一致。rawPoints SVGと圧縮previewの64×36マスクを比較 | 対称描画・消しゴム・保存／再読込後の輪郭を実機視覚比較 |
+| 品質圧縮 | 多チャンネル誤差、48点逐次窓、固定点数上限なし。標準7種＋CIカスタム3種の全パス一致と、圧縮OffscreenCanvasプレビューの320×180全画素alpha比較をChromium・WebKitで検査 | RGB色差、より多様な曲線・微振動・高密度／長時間入力 |
+| 最終SVG | 圧縮前の採用入力点から生成。10プリセット×3 fixtureでpreview path・fallback・Worker path一致。rawPoints SVGと圧縮previewの全57,600 alpha画素を比較 | 対称描画・消しゴム・保存／再読込後の輪郭を実機視覚比較 |
 | Worker確定処理 | 本番Geometry Workerのerror / messageerror / timeout / lifecycle fallbackを実装。Chromium／WebKitの実Worker試験と実アプリUI E2EをCI追加 | 自然発火イベント・実iPad Safariを確認 |
 | キャンセル | 状態遷移と共通cleanupを実装、CI回帰テスト成功 | iPad実機でPointer Capture・cancel順序を確認 |
 | 診断 | opt-in Profilerと座標を含めないペンログを実装 | iPadで採取し実測値を記録 |
@@ -90,7 +90,7 @@ v295.3.2 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 - [x] Playwrightで固定の合成入力点4点・同一GPenスタイルを用い、本番Geometry Workerと同期fallbackの最終path文字列が完全一致することを実アプリAPIで比較。Worker error注入時のfallback、Worker再生成後の再一致も確認し、pending要求は0。実ストロークの採用rawPointsは既存UI E2Eでfallbackへ維持されることを確認済み。
 - [x] Worker確定中の保存要求がfinalizationを待ち、保存後のプロジェクト切替で元プロジェクトのパスを保持し、別プロジェクトへ混入しないことをPlaywrightで検証する。
 
-**境界:** Worker fixture試験では本番factory・幾何関数を実ブラウザWorker上で実行。UI E2Eでは実アプリのプロジェクト作成モーダル、鉛筆ツール、ブラウザポインター描画、最終SVG commit、Undo／Redo、保存待ち、プロジェクト切替後のSVG分離、障害後のWorker再生成と再描画、旧Workerメッセージ遮断、freeze／resume後の再描画、オンスクリーンWorker診断UI、安定性回帰UI、本番Worker／同期fallbackの完全一致を検証した。追加の全プリセット監査では標準7種＋CI用カスタム3種を対象に、3入力fixture×10プリセットをChromiumとWebKitでパス文字列比較し、ChromiumではWorker error後のfallback30組・再生成後のWorker30組も確認した。さらに本番preview Worker sourceとstreaming compressorを使用し、128 raw points／プリセットで10プリセット×3 trialsのOffscreenCanvasプレビューとrawPoints SVGを320×180上で描画、64×36 alpha maskを比較した。プリセット別IoU中央値の最小はChromium 0.99／WebKit 0.96、プリセット別P95不一致率の最大は0.04%／0.22%、プレビュー点数削減率中央値は9.923%。この値はサンプル済みalpha maskに基づき、全解像度pixel差・GPU scanout・画面表示完了を測定したものではない。error／messageerrorとfreeze／resumeはテストからEventTarget／documentへdispatchした合成イベントであり、ブラウザが自然発火したものではない。timeout／postMessage例外もテスト用に注入している。入力はbrowser-generated mouse PointerEventsでありApple Pencil／実スタイラスではない。WebKitもLinux上のiPadサイズ・タッチ設定で、実iPad Safariではない。自然発火イベント、実際のタブfreeze／resume統合、実機iPad検証は未完了。
+**境界:** Worker fixture試験では本番factory・幾何関数を実ブラウザWorker上で実行。UI E2Eでは実アプリのプロジェクト作成モーダル、鉛筆ツール、ブラウザポインター描画、最終SVG commit、Undo／Redo、保存待ち、プロジェクト切替後のSVG分離、障害後のWorker再生成と再描画、旧Workerメッセージ遮断、freeze／resume後の再描画、オンスクリーンWorker診断UI、安定性回帰UI、本番Worker／同期fallbackの完全一致を検証した。追加の全プリセット監査では標準7種＋CI用カスタム3種を対象に、3入力fixture×10プリセットをChromiumとWebKitでパス文字列比較し、ChromiumではWorker error後のfallback30組・再生成後のWorker30組も確認した。さらに本番preview Worker sourceとstreaming compressorを使用し、128 raw points／プリセットで10プリセット×3 trialsのOffscreenCanvasプレビューとrawPoints SVGを320×180上で描画、全57,600 alpha画素（threshold 16）を比較した。プリセット別IoU中央値の最小はChromium 0.99／WebKit 0.95、プリセット別P95不一致率の最大は0.03%／0.19%、プレビュー点数削減率中央値は9.923%。これはテストキャンバス全体のalpha-only差であり、RGB色差・高解像度倍率・GPU scanout・画面表示完了を測定したものではない。error／messageerrorとfreeze／resumeはテストからEventTarget／documentへdispatchした合成イベントであり、ブラウザが自然発火したものではない。timeout／postMessage例外もテスト用に注入している。入力はbrowser-generated mouse PointerEventsでありApple Pencil／実スタイラスではない。WebKitもLinux上のiPadサイズ・タッチ設定で、実iPad Safariではない。自然発火イベント、実際のタブfreeze／resume統合、実機iPad検証は未完了。
 
 ### P2 — プレビュー品質・長時間入力の検証
 
@@ -106,8 +106,8 @@ v295.3.2 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 **追加検証**
 
 - [x] Playwright実ブラウザで標準ブラシ7種＋CIカスタム3種（計10）を読み込み、筆圧／速度／傾き変化、急カーブ、1点入力の3 fixture（計30組）を比較。Chromium・WebKit双方でfreehand preview SVG path、同期fallback path、本番Geometry Worker pathの文字列完全一致を確認。ChromiumではWorker error注入後の30組fallback、Worker再生成後の30組も一致。診断で作品パス・履歴は変更しない。
-- [x] 本番OffscreenCanvas preview Worker sourceと48点streaming compressorを使い、10プリセット×128入力点を64×36 alpha maskでrawPoints SVG rasterと比較（各プリセット3回、計30 trial／browser）。Canvasは320×180。IoUのプリセット別中央値の最小値はChromium 0.99、WebKit 0.96。プリセット別P95不一致率の最大値はChromium 0.04%、WebKit 0.22%。プレビュー点数の中央値削減率は両ブラウザ9.923%。Worker source point countは128を維持し、圧縮はプレビュー側だけに作用。
-- [ ] 全解像度の画素差・境界距離比較を追加する。現状は64×36のalpha maskであり、全ピクセル画像差の測定ではない。
+- [x] 本番OffscreenCanvas preview Worker sourceと48点streaming compressorを使い、10プリセット×128入力点を320×180 canvasの全57,600 alpha画素（threshold 16）でrawPoints SVG rasterと比較（各プリセット3回、計30 trial／browser）。IoUのプリセット別中央値の最小値はChromium 0.99、WebKit 0.95。プリセット別P95不一致率の最大値はChromium 0.03%、WebKit 0.19%。プレビュー点数の中央値削減率は両ブラウザ9.923%。Worker source point countは128を維持し、圧縮はプレビュー側だけに作用。
+- [ ] RGB色差・輪郭間距離を含む比較を追加し、さらに高解像度・倍率違いでも確認する。現状は320×180テストキャンバスのalpha-only比較であり、色差・GPU scanout・実機表示完了の測定ではない。
 - [ ] 直線、円弧、急カーブ、細かい振動、急な筆圧ピーク、tilt／twist変化を個別fixtureに追加し、入力密度と時間長（1秒・5秒・15秒相当）も広げる。
 - [ ] 対称描画、消しゴムによる分割、保存／再読込、Undo/Redo後の輪郭を比較する。
 - [ ] 1秒・5秒・15秒・高密度入力で、点欠落、終端ずれ、メモリ増加を確認する。
@@ -157,7 +157,7 @@ v295.3.2 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 
 - [ ] iPadでの通常描画・高倍率・長時間描画
 - [ ] pointercancel、lost-capture、タッチとの干渉
-- [ ] iPad実機で全ブラシプリセットの最終輪郭・プレビュー差を実画面で比較（自動alpha-mask試験はChromium／WebKitで完了、実機確認は未完了）
+- [ ] iPad実機で全ブラシプリセットの最終輪郭・プレビュー差を実画面で比較（自動320×180 alpha-mask試験はChromium／WebKitで完了、実機確認は未完了）
 - [ ] Worker異常系とfallback
 - [ ] 消しゴム、保存／再読込、Undo/Redo
 - [ ] GitHub Pagesの公開URLで上記を再確認
@@ -168,7 +168,7 @@ v295.3.2 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 
 1. P0のiPad実機検証を行い、Pointer Capture・cancel順序・キャンセル後の再描画を確認する。
 2. 実スタイラス入力と、自然発火するWorker異常イベント・タブfreeze／resumeの統合挙動を確認する。
-3. P2の全解像度画素差・輪郭距離比較を追加し、直線・円弧・微振動・急な筆圧ピーク・tilt／twist・高密度／長時間fixtureへ拡張する。
+3. P2のRGB色差・輪郭間距離比較を追加し、直線・円弧・微振動・急な筆圧ピーク・tilt／twist・高密度／長時間fixtureへ拡張する。
 4. iPad実機で長時間描画・保存復元・Undo/Redoを確認する。
 5. 結果をこの計画と該当バージョンの `VALIDATION.md` に記録する。
 6. 次の機能版へ進む前に未完了の実機検証を明示し、合格した版だけを保存する。
