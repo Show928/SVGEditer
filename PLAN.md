@@ -19,7 +19,7 @@ v295.3.2 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 | プレビュー | OffscreenCanvas Worker とSVG fallbackを用意 | iPad実機で遅延・長時間負荷を測定 |
 | 品質圧縮 | 多チャンネル誤差、48点の逐次窓、固定点数上限なし | 全プリセットで表示輪郭と確定輪郭を比較 |
 | 最終SVG | 圧縮前の採用入力点から生成 | 全プリセット・対称描画・消しゴムで視覚比較 |
-| Worker確定処理 | 本番Geometry Workerのerror / messageerror / timeout / lifecycle fallbackを実装。Chromium／WebKitの実Workerブラウザ試験をCI追加 | 実アプリUI経由の描画と実iPad Safariを確認 |
+| Worker確定処理 | 本番Geometry Workerのerror / messageerror / timeout / lifecycle fallbackを実装。Chromium／WebKitの実Worker試験と実アプリUI E2EをCI追加 | 自然発火イベント・実iPad Safariを確認 |
 | キャンセル | 状態遷移と共通cleanupを実装、CI回帰テスト成功 | iPad実機でPointer Capture・cancel順序を確認 |
 | 診断 | opt-in Profilerと座標を含めないペンログを実装 | iPadで採取し実測値を記録 |
 | 公開 | `main/index.html` を公開対象として管理 | GitHub Pagesの公開設定・公開URLを確認 |
@@ -80,13 +80,15 @@ v295.3.2 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 
 - [x] CIのfake Worker harnessで本番Geometry Worker factoryの正常応答、error、messageerror、12秒timeout、postMessage例外、不正payload、constructor失敗、backoff後の再生成、旧世代応答の拒否を検査する。
 - [x] 同じ入力点配列を同期fallbackへ渡し、点数・座標を保持することを検査する。
+- [x] Playwright実アプリUI E2Eで新規2Dプロジェクト作成→鉛筆ツール→ブラウザPointerEvent描画→本番Geometry Worker／同期fallback→SVG commit→Undo／Redoを確認（Chromium 5ケース、WebKit 1ケース）。
+- [ ] ブラウザが自然発火するWorker error／messageerrorとタブfreeze／resumeイベントを、実アプリUI上で確認する。
 - [ ] ブラウザ上の診断UIで正常応答、Worker error、messageerror、timeout、close、再生成を実行する。
 - [ ] 本番Geometry Workerの異常終了直後に別ストロークを描き、古い応答が混入しないことを確認する。
 - [ ] 非表示・freezeから復帰した後にWorkerが再利用／再生成できることを確認する。
 - [ ] Worker失敗時と非対応時の最終SVGが、同一の `rawPoints` とスタイルから生成されることを比較する。
 - [ ] プロジェクト切替中に古い確定結果が新しいドキュメントへ追加されないことを確認する。
 
-**境界:** Playwright試験はindex.htmlから抽出した本番Geometry Worker factory・幾何関数を、実Chromium／WebKitのWorker環境で実行するfixtureテスト。通常Worker応答は実Workerで検証し、error／messageerrorはハンドラへ合成イベントを渡し、timeoutはCI用に短縮した実タイマーで発火させる。アプリ全体のUI経由の描画ではなく、WebKitもLinux上のiPadサイズ・タッチ設定であり、実iPad Safariではない。実アプリUI経由の統合、ブラウザ自然発火イベント、実機iPad検証は未完了。
+**境界:** Worker fixture試験では本番factory・幾何関数を実ブラウザWorker上で実行。UI E2Eでは実アプリのプロジェクト作成モーダル、鉛筆ツール、ブラウザポインター描画、最終SVG commit、Undo／Redoを検証した。error／messageerror／timeout／postMessage例外はテスト用に注入している。入力はbrowser-generated mouse PointerEventsでありApple Pencil／実スタイラスではない。WebKitもLinux上のiPadサイズ・タッチ設定で、実iPad Safariではない。自然発火イベント、タブfreeze／resumeの実アプリ統合、実機iPad検証は未完了。
 
 ### P2 — プレビュー品質・長時間入力の検証
 
@@ -145,6 +147,7 @@ v295.3.2 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 - [x] Worker診断のmessage／messageerror／timeout／closeを一度だけsettleする純粋関数回帰テスト
 - [x] 本番Geometry Worker factoryのfake Worker故障注入・retry・stale generation・fallback入力保持テスト
 - [x] Playwright Chromium／WebKitの本番Geometry Worker fixtureテスト（正常応答、error、messageerror、timeout、postMessage例外、constructor失敗、paused lifecycle、fallback輪郭一致）
+- [x] Playwright実アプリUI E2E（プロジェクト作成、鉛筆ポインター描画、Worker正常系・fallback系、SVG commit、Undo／Redo。Chromium 5ケース＋WebKit 1ケース）
 
 ### 実機確認が必要な項目
 
@@ -160,7 +163,7 @@ v295.3.2 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 ## 6. 次の作業順
 
 1. P0のiPad実機検証を行い、Pointer Capture・cancel順序・キャンセル後の再描画を確認する。
-2. 実アプリUI経由の描画でWorker診断・fallback・finalizationを確認し、自然発火するイベントの統合挙動を検証する。
+2. 実スタイラス入力と、自然発火するWorker異常イベント・タブfreeze／resumeの統合挙動を確認する。
 3. P2の全プリセット輪郭ラスタ比較を実施する。
 4. iPad実機で長時間描画・保存復元・Undo/Redoを確認する。
 5. 結果をこの計画と該当バージョンの `VALIDATION.md` に記録する。
