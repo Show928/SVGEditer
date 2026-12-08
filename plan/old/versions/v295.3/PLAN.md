@@ -51,6 +51,6 @@
 ## 6. 関連資料
 
 - [現行の全体計画](../../../PLAN.md)
-- [実装記録](IMPLEMENTATION.md)
-- [旧方式との比較](COMPARISON.md)
-- [固定スナップショット](index.html)
+- [実装記録](../../../../versions/v295.3/IMPLEMENTATION.md)
+- [旧方式との比較](../../../../versions/v295.3/COMPARISON.md)
+- [固定スナップショット](../../../../versions/v295.3/index.html)
