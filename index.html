@@ -27543,7 +27543,8 @@ html[data-frame-priority="on"] #editorApp .canvas-head{--frame-priority-accent:v
   function attachButton(){
     const editor=document.getElementById('editorApp');
     const editorActive=Boolean(editor?.classList.contains('active'));
-    const head=(editorActive?editor?.querySelector('.canvas-head'):null)||document.querySelector('#workspaceSwitcher .canvas-head')||editor?.querySelector('.canvas-head');
+    const visibleEditorHead=editorActive?[...(editor?.querySelectorAll('.canvas-head')||[])].find(node=>node.getClientRects().length>0):null;
+    const head=visibleEditorHead||document.querySelector('#workspaceSwitcher .canvas-head')||editor?.querySelector('.canvas-head');
     if(!head)return;
     if(button?.isConnected&&button.parentElement===head)return;
     if(!button){
@@ -27959,8 +27960,14 @@ html[data-frame-priority="on"] #editorApp .canvas-head{--frame-priority-accent:v
   function attachUI(){
     const editor=document.getElementById('editorApp');
     const editorActive=Boolean(editor?.classList.contains('active'));
+    const visibleEditorHead=editorActive?[...(editor?.querySelectorAll('.canvas-head')||[])].find(node=>node.getClientRects().length>0):null;
     const toggle=document.getElementById('svgstudioFramePriorityToggle');
-    const shell=(editorActive?editor?.querySelector('.canvas-shell'):null)||document.querySelector('#workspaceSwitcher .canvas-shell')||editor?.querySelector('.canvas-shell');
+    if(editorActive&&visibleEditorHead&&toggle&&toggle.parentElement!==visibleEditorHead){
+      const note=visibleEditorHead.querySelector('.canvas-head-note');
+      if(note)visibleEditorHead.insertBefore(toggle,note);else visibleEditorHead.append(toggle);
+    }
+    const visibleEditorShell=editorActive?[...(editor?.querySelectorAll('.canvas-shell')||[])].find(node=>node.getClientRects().length>0):null;
+    const shell=visibleEditorShell||document.querySelector('#workspaceSwitcher .canvas-shell')||editor?.querySelector('.canvas-shell');
     if(!toggle||!shell)return;
     if(!metricsButton){
       metricsButton=document.createElement('button');metricsButton.type='button';metricsButton.id='svgstudioFrameMetricsToggle';metricsButton.setAttribute('aria-expanded','false');metricsButton.setAttribute('aria-controls','svgstudioFrameMetricsPanel');metricsButton.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18V9m5 9V5m5 13v-6m5 6V3"/></svg><span>計測</span>';
