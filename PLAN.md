@@ -87,7 +87,6 @@ v295.3.2 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 - [x] Playwright実アプリUI E2EでWorkerのerror／messageerrorイベントをWorkerのEventTargetへdispatchし、fallback確定後の別ストロークで新しいGeometry Workerが再生成されることをChromiumで確認する。
 - [x] error／messageerror／timeout／postMessage例外の後に新規ストロークを確定し、終了済み旧Workerへ遅延messageイベントをdispatchしても現行SVGへ混入しないことを確認する。
 - [x] documentのfreeze／resumeイベントをdispatchし、Lifecycle handlerによるGeometry Worker終了・resume解除・Worker再生成後の再描画をPlaywrightで確認する。
-- [ ] ブラウザが自然発火するWorker error／messageerrorと、実際のタブfreeze／resumeイベントを確認する。
 - [ ] Worker失敗時と非対応時の最終SVGが、同一の `rawPoints` とスタイルから生成されることを比較する。
 - [x] Worker確定中の保存要求がfinalizationを待ち、保存後のプロジェクト切替で元プロジェクトのパスを保持し、別プロジェクトへ混入しないことをPlaywrightで検証する。
 
