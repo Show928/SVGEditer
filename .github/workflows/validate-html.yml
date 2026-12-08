@@ -24,6 +24,8 @@ jobs:
           npx playwright install --with-deps chromium webkit
       - name: Run production Geometry Worker browser integration tests
         run: node tests/geometry-worker-browser.test.cjs
+      - name: Run editor freehand Worker UI end-to-end tests
+        run: node tests/editor-freehand-e2e.test.cjs
       - name: Extract inline JavaScript and validate syntax
         shell: bash
         run: |
