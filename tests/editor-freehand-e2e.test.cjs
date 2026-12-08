@@ -522,6 +522,25 @@ async function verifyAllPresetGeometryParity(page, { exerciseFailure = false } =
     assert.equal(recovered.workerParity, true);
   }
 
+  const previewRaster = await page.evaluate(async () => {
+    window.__svgstudioE2E.fault = 'normal';
+    return await window.SVGStudioPreviewParityBenchmark.run({ trials: 3, timeoutMs: 5000 });
+  });
+  if (!previewRaster.skipped) {
+    assert.equal(previewRaster.ok, true, 'The production OffscreenCanvas preview benchmark must complete its compressed-point comparison');
+    assert.equal(previewRaster.profiles.length, 10, 'The raster benchmark must cover all seven built-in and three seeded custom presets');
+    assert.equal(previewRaster.trials.length, 30, 'Each preset must have three counterbalanced raster trials');
+    assert.ok(previewRaster.trials.every(row =>
+      row.workerSourcePointCount === row.inputPointCount &&
+      row.workerPointCount > 0 && row.workerPointCount <= row.inputPointCount &&
+      row.pixelMaskUnion > 0
+    ), 'The preview Worker must process all source points, use the streaming compressor and produce a non-empty pixel mask');
+    assert.ok(previewRaster.trials.some(row => row.workerPointCount < row.inputPointCount),
+      'At least one preview profile must exercise actual streaming point compression');
+  } else if (page.context().browser()?.browserType().name() === 'chromium') {
+    assert.fail('Chromium must support the production OffscreenCanvas preview raster comparison: ' + (previewRaster.reason || 'unknown reason'));
+  }
+
   const finalState = await page.evaluate(() => ({
     pending: window.SVGStudioPenGeometryWorker.getState().pending,
     paths: document.querySelectorAll('#artboard > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist) path[data-svgstudio-pen-engine="unified"]').length,
@@ -550,6 +569,13 @@ async function verifyAllPresetGeometryParity(page, { exerciseFailure = false } =
     recoveredWorkerCoverage: recovered?.workerCoverage || null,
     recoveredWorkerParity: recovered?.workerParity ?? null,
     projectPathsLeftBehind: finalState.paths,
+    compressedPreviewRaster: previewRaster.skipped ? { skipped: true, reason: previewRaster.reason || null, unsupported: previewRaster.unsupported || [] } : {
+      skipped: false, build: previewRaster.build, profiles: previewRaster.profiles.length,
+      trials: previewRaster.trials.length,
+      minPixelMaskIoUP50: Math.min(...previewRaster.profiles.map(item => item.pixelMaskIoUP50 ?? 0)),
+      maxPixelMaskMismatchP95: Math.max(...previewRaster.profiles.map(item => item.pixelMaskMismatchP95 ?? 100)),
+      medianPreviewPointReduction: previewRaster.profiles.reduce((sum, item) => sum + (item.workerReductionPercentP50 || 0), 0) / previewRaster.profiles.length,
+    },
   };
 }
 
@@ -832,7 +858,7 @@ async function main() {
       suite: 'svgstudio-freehand-editor-ui-e2e',
       scenarios: results.length,
       results,
-      note: 'Uses actual editor UI controls for project creation, freehand input, Worker lifecycle diagnostics and stability regression; compares preview, synchronous fallback and Worker path strings across all seven built-in presets, three seeded custom presets and three deterministic point fixtures in Chromium and WebKit. Chromium also verifies all presets through an injected Worker failure and after Worker recreation. Error/lifecycle events are dispatched by the test, not naturally emitted by the browser; it is not Apple Pencil input or physical iPad Safari validation.',
+      note: 'Uses actual editor UI controls for project creation, freehand input, Worker lifecycle diagnostics and stability regression; compares preview, synchronous fallback and Worker path strings across all seven built-in presets, three seeded custom presets and three deterministic point fixtures in Chromium and WebKit. It also runs the production OffscreenCanvas preview worker source with the real streaming compressor and compares its alpha mask against raw-point SVG raster output across all presets where canvas transfer is supported. Chromium also verifies all presets through an injected Worker failure and after Worker recreation. Error/lifecycle events are dispatched by the test, not naturally emitted by the browser; it is not Apple Pencil input or physical iPad Safari validation.',
     }));
   } finally {
     await new Promise(resolve => server.close(resolve));
