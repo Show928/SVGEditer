@@ -340,6 +340,7 @@ async function verifyFreehandCancellationUi(page) {
       activeInteractions: window.SVGStudioFramePriority?.getState?.().activeInteractions || [],
       paths: document.querySelectorAll('#artboard > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist) path[data-svgstudio-pen-engine="unified"]').length,
       geometryPending: window.SVGStudioPenGeometryWorker?.getState?.().pending ?? -1,
+      geometryMessages: window.__svgstudioE2E.geometryMessages,
     }));
     assert.ok(Number.isInteger(active.pointerId), 'The browser pointer ID must be captured for the synthetic cancellation');
     assert.ok(active.activeInteractions.some(([name]) => name === 'pen-stroke'),
@@ -415,7 +416,7 @@ async function verifyFreehandCancellationUi(page) {
     assert.equal(cleaned.activeInteractions.some(([name]) => name === 'pen-stroke'), false);
     assert.equal(cleaned.pointerCaptureRetained, false);
     assert.equal(cleaned.pathCount, 0, 'Cancelled draft geometry must not be committed');
-    assert.equal(cleaned.geometryMessages, active.geometryPending,
+    assert.equal(cleaned.geometryMessages, active.geometryMessages,
       'Cancelling a draft must not submit final geometry to the Geometry Worker');
     cancellationRuns.push({ eventType, pointerId: active.pointerId, cleanup: cleaned });
   }
@@ -426,7 +427,7 @@ async function verifyFreehandCancellationUi(page) {
     scenario: 'freehand-pointer-cancel-and-lost-capture-recovery',
     cancellationRuns,
     recoveryPathCount: recovery.pathCount,
-    recoveryWorkerJobs: recovery.geometry.workerJobs,
+    recoveryWorkerJobs: recovery.workerJobs,
     undoRedo: recovery.undoRedo,
   };
 }
