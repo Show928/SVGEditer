@@ -547,6 +547,7 @@ async function verifyAllPresetGeometryParity(page, { exerciseFailure = false } =
     assert.equal(previewRaster.configuration.canvas.pixelComparison, 'full-resolution RGBA plus alpha mask');
     assert.equal(previewRaster.configuration.canvas.alphaThreshold, 16);
     assert.equal(previewRaster.configuration.colorMetrics.rgbPixelMismatchThreshold, 4);
+    assert.match(previewRaster.configuration.colorMetrics.rgbMae, /shared-visible pixels/);
     assert.equal(previewRaster.configuration.contourMetrics.method, 'symmetric 8-neighbor chamfer distance transform');
     assert.ok(previewRaster.trials.every(row =>
       row.workerSourcePointCount === row.inputPointCount &&
@@ -562,6 +563,8 @@ async function verifyAllPresetGeometryParity(page, { exerciseFailure = false } =
     const maxContourMeanDistanceP95 = Math.max(...previewRaster.profiles.map(item => item.contourMeanDistanceP95 ?? 999));
     const maxContourP95DistanceP95 = Math.max(...previewRaster.profiles.map(item => item.contourP95DistanceP95 ?? 999));
     const maxContourMaxDistanceP95 = Math.max(...previewRaster.profiles.map(item => item.contourMaxDistanceP95 ?? 999));
+    const worstProfile = key => previewRaster.profiles.reduce((best, item) =>
+      !best || (Number(item[key]) || 0) > (Number(best[key]) || 0) ? item : best, null);
 
   } else if (page.context().browser()?.browserType().name() === 'chromium') {
     assert.fail('Chromium must support the production OffscreenCanvas preview raster comparison: ' + (previewRaster.reason || 'unknown reason'));
@@ -606,6 +609,10 @@ async function verifyAllPresetGeometryParity(page, { exerciseFailure = false } =
       maxContourMeanDistanceP95: Math.max(...previewRaster.profiles.map(item => item.contourMeanDistanceP95 ?? 999)),
       maxContourP95DistanceP95: Math.max(...previewRaster.profiles.map(item => item.contourP95DistanceP95 ?? 999)),
       maxContourMaxDistanceP95: Math.max(...previewRaster.profiles.map(item => item.contourMaxDistanceP95 ?? 999)),
+      worstRgbMaeProfile: worstProfile('rgbMaeVisibleP95')?.profile || null,
+      worstRgbPixelMismatchProfile: worstProfile('rgbPixelMismatchP95')?.profile || null,
+      worstContourMeanProfile: worstProfile('contourMeanDistanceP95')?.profile || null,
+      worstContourMaxProfile: worstProfile('contourMaxDistanceP95')?.profile || null,
       medianPreviewPointReduction: previewRaster.profiles.reduce((sum, item) => sum + (item.workerReductionPercentP50 || 0), 0) / previewRaster.profiles.length,
     },
   };
