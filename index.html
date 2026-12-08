@@ -27562,7 +27562,7 @@ html[data-frame-priority="on"] #editorApp .canvas-head{--frame-priority-accent:v
     flush:()=>{if(!shouldDefer())scheduleDrain();return getMetrics();},resetInteractions
   });
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',attachButton,{once:true});else attachButton();
-  window.addEventListener('svgstudio:projectopened',()=>{if(!button?.isConnected)attachButton();});
+  window.addEventListener('svgstudio:projectopened',()=>{attachButton();});
   refreshRuntimeState();
 })();
 </script>
