@@ -136,7 +136,7 @@ window.__geometryWorkerBrowserHarness={
       taperStart:0,taperEnd:0,taperStartLength:.14,taperEndLength:.22
     }};
     const pendingPromise=buildPenGeometryInWorker(pointSets,draft);
-    const worker=penGeometryWorker;
+    const worker=penGeometryWorker||workerInstances[workerInstances.length-1]||null;
     if(mode==='error'&&worker)worker.dispatchEvent(new ErrorEvent('error',{message:'synthetic browser error event',cancelable:true}));
     if(mode==='messageerror'&&worker&&typeof worker.onmessageerror==='function')worker.onmessageerror(new MessageEvent('messageerror',{data:null}));
     const workerPaths=await pendingPromise;
