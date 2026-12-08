@@ -60,8 +60,10 @@ function testInitScript() {
     '}',
     'const nativeSetTimeout = window.setTimeout.bind(window);',
     'window.setTimeout = (callback, delay, ...args) => {',
-    "  const shorten = window.__svgstudioE2E.fault === 'timeout' && Number(delay) === 12000;",
-    '  return nativeSetTimeout(callback, shorten ? 90 : delay, ...args);',
+    "  const mode = window.__svgstudioE2E.fault;",
+    "  const shorten = mode === 'timeout' && Number(delay) === 12000;",
+    "  const holdForSave = mode === 'delay-save' && Number(delay) === 12000;",
+    '  return nativeSetTimeout(callback, shorten ? 90 : holdForSave ? 700 : delay, ...args);',
     '};',
   ].join('\n');
 }
@@ -103,6 +105,7 @@ async function createBlankProject(page, name) {
   assert.ok(projectState.projectId, 'The project manager must create a persisted project');
   assert.equal(projectState.engine.mode, '2d', 'The editor must open in 2D mode');
   assert.match(projectState.viewBox, /1200\s+900/, 'The requested canvas dimensions must be active');
+  return projectState.projectId;
 }
 
 async function drawThroughUi(page, faultMode) {
@@ -216,6 +219,114 @@ async function drawThroughUi(page, faultMode) {
   };
 }
 
+async function verifySaveWaitsForFinalizationAndProjectSwitch(page, originalProjectId) {
+  await page.evaluate(() => { window.__svgstudioE2E.fault = 'delay-save'; });
+
+  const root = page.locator('#artboard > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist)');
+  const bounds = await root.boundingBox();
+  assert.ok(bounds, 'The original project canvas must remain measurable');
+
+  const start = { x: bounds.x + bounds.width * 0.58, y: bounds.y + bounds.height * 0.56 };
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  for (const [dx, dy] of [[16, 9], [34, 24], [56, 13], [82, 35]]) {
+    await page.mouse.move(start.x + dx, start.y + dy, { steps: 2 });
+  }
+  await page.mouse.up();
+
+  await page.waitForFunction(() => {
+    return window.SVGStudioDocumentEngine?.isPenFinalizationPending?.() === true &&
+      window.SVGStudioPenGeometryWorker?.getState?.().pending === 1;
+  }, { timeout: 5000 });
+
+  await page.evaluate(() => {
+    window.__svgstudioE2E.saveDone = false;
+    window.__svgstudioE2E.saveResult = null;
+    window.__svgstudioE2E.saveError = null;
+    window.__svgstudioE2E.savePromise = window.SVGStudioProjectBridge.save().then(
+      value => {
+        window.__svgstudioE2E.saveResult = value;
+        window.__svgstudioE2E.saveDone = true;
+        return value;
+      },
+      error => {
+        window.__svgstudioE2E.saveError = String(error?.message || error);
+        window.__svgstudioE2E.saveDone = true;
+        throw error;
+      }
+    );
+  });
+
+  await page.waitForTimeout(120);
+  const waiting = await page.evaluate(() => ({
+    finalizationPending: window.SVGStudioDocumentEngine.isPenFinalizationPending(),
+    saveDone: window.__svgstudioE2E.saveDone,
+    workerPending: window.SVGStudioPenGeometryWorker.getState().pending,
+  }));
+  assert.equal(waiting.finalizationPending, true, 'The geometry Worker must still be pending during the save-wait probe');
+  assert.equal(waiting.saveDone, false, 'Project save must wait for asynchronous geometry finalization');
+  assert.equal(waiting.workerPending, 1, 'The delayed production Worker request must remain pending');
+
+  await page.waitForFunction(() => window.__svgstudioE2E.saveDone === true, { timeout: 10000 });
+  const saveResult = await page.evaluate(() => ({
+    ok: window.__svgstudioE2E.saveResult,
+    error: window.__svgstudioE2E.saveError,
+    engine: window.SVGStudioDocumentEngine.getState(),
+    geometry: window.SVGStudioPenGeometryWorker.getState(),
+    paths: [...document.querySelectorAll('#artboard > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist) path[data-svgstudio-pen-engine="unified"]')].map(node => node.getAttribute('d')),
+  }));
+  assert.equal(saveResult.ok, true, 'The save must complete after fallback finalization');
+  assert.equal(saveResult.error, null, 'The save promise must not reject');
+  assert.equal(saveResult.engine.penFinalizationPending, false, 'Finalization must be complete before save resolves');
+  assert.equal(saveResult.geometry.pending, 0, 'The delayed Worker request must be settled');
+  assert.equal(saveResult.geometry.workerErrors, 1, 'The delayed Worker timeout must be counted');
+  assert.equal(saveResult.paths.length, 2, 'Both committed strokes must exist in the saved project');
+
+  await page.evaluate(() => window.SVGStudioProjectBridge.openHome());
+  await page.waitForFunction(() => !document.querySelector('#editorApp')?.classList.contains('active'));
+  const targetProjectId = await createBlankProject(page, 'E2E-switch-target');
+  assert.ok(targetProjectId && targetProjectId !== originalProjectId, 'A second project must be created');
+
+  await page.evaluate(() => window.SVGStudioProjectBridge.openHome());
+  const originalCard = page.locator('.project-item-card[data-project-id="' + originalProjectId + '"]');
+  await originalCard.waitFor({ state: 'visible', timeout: 10000 });
+  await originalCard.click();
+
+  await page.waitForFunction(projectId => {
+    const engine = window.SVGStudioDocumentEngine;
+    return Boolean(
+      document.querySelector('#editorApp')?.classList.contains('active') &&
+      engine?.getState?.().projectId === projectId &&
+      document.querySelectorAll('#artboard > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist) path[data-svgstudio-pen-engine="unified"]').length === 2
+    );
+  }, originalProjectId, { timeout: 15000 });
+
+  const originalReloaded = await page.evaluate(() => ({
+    projectId: window.SVGStudioDocumentEngine.getState().projectId,
+    paths: [...document.querySelectorAll('#artboard > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist) path[data-svgstudio-pen-engine="unified"]')].map(node => node.getAttribute('d')),
+    historyAligned: window.SVGStudioDocumentEngine.getState().historyAligned,
+  }));
+  assert.equal(originalReloaded.projectId, originalProjectId);
+  assert.deepEqual(originalReloaded.paths, saveResult.paths, 'Saved geometry must survive project switching exactly');
+
+  await page.evaluate(() => window.SVGStudioProjectBridge.openHome());
+  const targetCard = page.locator('.project-item-card[data-project-id="' + targetProjectId + '"]');
+  await targetCard.waitFor({ state: 'visible', timeout: 10000 });
+  await targetCard.click();
+  await page.waitForFunction(projectId => {
+    return window.SVGStudioDocumentEngine?.getState?.().projectId === projectId &&
+      document.querySelectorAll('#artboard > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist) path[data-svgstudio-pen-engine="unified"]').length === 0;
+  }, targetProjectId, { timeout: 15000 });
+
+  return {
+    saveWaitedForWorker: true,
+    delayedTimeoutFallback: true,
+    originalProjectPathCount: originalReloaded.paths.length,
+    targetProjectPathCount: 0,
+    geometryPreservedAcrossSwitch: true,
+  };
+}
+
 async function runEngine(config, origin, scenarios) {
   const browser = await config.engine.launch({ headless: true, ...config.launchOptions });
   const results = [];
@@ -236,6 +347,11 @@ async function runEngine(config, origin, scenarios) {
         const result = await drawThroughUi(page, mode);
         assert.deepEqual(pageErrors, [], 'The application must not raise uncaught page errors');
         results.push({ engine: config.name, ...result });
+        if (config.name === 'Chromium' && mode === 'normal') {
+          const projectId = await page.evaluate(() => window.SVGStudioProjectBridge.getCurrentProjectId());
+          const switching = await verifySaveWaitsForFinalizationAndProjectSwitch(page, projectId);
+          results.push({ engine: config.name, scenario: 'save-wait-and-project-switch', ...switching });
+        }
       } finally {
         await context.close();
       }
