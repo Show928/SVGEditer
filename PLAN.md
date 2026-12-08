@@ -17,8 +17,8 @@ v295.3.2 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 |---|---|---|
 | 入力サンプル | coalesced sample と PointerEvent終端サンプルを収集 | iPad実機で cancel / lost-capture / touch干渉を確認 |
 | プレビュー | OffscreenCanvas Worker とSVG fallbackを用意 | iPad実機で遅延・長時間負荷を測定 |
-| 品質圧縮 | 多チャンネル誤差、48点の逐次窓、固定点数上限なし | 全プリセットで表示輪郭と確定輪郭を比較 |
-| 最終SVG | 圧縮前の採用入力点から生成 | 全プリセット・対称描画・消しゴムで視覚比較 |
+| 品質圧縮 | 多チャンネル誤差、48点の逐次窓、固定点数上限なし。標準7種＋CIのカスタム3種でWorker／同期fallback／SVGパス文字列の完全一致をChromium・WebKitで検査 | 実OffscreenCanvasプレビューと確定SVGのピクセル単位ラスタ比較、より多様な曲線と高密度入力 |
+| 最終SVG | 圧縮前の採用入力点から生成。10プリセット×3入力fixtureでpreview path・fallback・Worker path一致 | 対称描画・消しゴム・保存／再読込後の輪郭を視覚比較 |
 | Worker確定処理 | 本番Geometry Workerのerror / messageerror / timeout / lifecycle fallbackを実装。Chromium／WebKitの実Worker試験と実アプリUI E2EをCI追加 | 自然発火イベント・実iPad Safariを確認 |
 | キャンセル | 状態遷移と共通cleanupを実装、CI回帰テスト成功 | iPad実機でPointer Capture・cancel順序を確認 |
 | 診断 | opt-in Profilerと座標を含めないペンログを実装 | iPadで採取し実測値を記録 |
@@ -90,7 +90,7 @@ v295.3.2 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 - [x] Playwrightで固定の合成入力点4点・同一GPenスタイルを用い、本番Geometry Workerと同期fallbackの最終path文字列が完全一致することを実アプリAPIで比較。Worker error注入時のfallback、Worker再生成後の再一致も確認し、pending要求は0。実ストロークの採用rawPointsは既存UI E2Eでfallbackへ維持されることを確認済み。
 - [x] Worker確定中の保存要求がfinalizationを待ち、保存後のプロジェクト切替で元プロジェクトのパスを保持し、別プロジェクトへ混入しないことをPlaywrightで検証する。
 
-**境界:** Worker fixture試験では本番factory・幾何関数を実ブラウザWorker上で実行。UI E2Eでは実アプリのプロジェクト作成モーダル、鉛筆ツール、ブラウザポインター描画、最終SVG commit、Undo／Redo、保存待ち、プロジェクト切替後のSVG分離、障害後のWorker再生成と再描画、旧Workerメッセージ遮断、freeze／resume後の再描画、オンスクリーンWorker診断UI、安定性回帰UI、本番Worker／同期fallbackの完全一致を検証した。error／messageerrorとfreeze／resumeはテストからEventTarget／documentへdispatchした合成イベントであり、ブラウザが自然発火したものではない。timeout／postMessage例外もテスト用に注入している。入力はbrowser-generated mouse PointerEventsでありApple Pencil／実スタイラスではない。WebKitもLinux上のiPadサイズ・タッチ設定で、実iPad Safariではない。自然発火イベント、実際のタブfreeze／resume統合、実機iPad検証は未完了。
+**境界:** Worker fixture試験では本番factory・幾何関数を実ブラウザWorker上で実行。UI E2Eでは実アプリのプロジェクト作成モーダル、鉛筆ツール、ブラウザポインター描画、最終SVG commit、Undo／Redo、保存待ち、プロジェクト切替後のSVG分離、障害後のWorker再生成と再描画、旧Workerメッセージ遮断、freeze／resume後の再描画、オンスクリーンWorker診断UI、安定性回帰UI、本番Worker／同期fallbackの完全一致を検証した。追加の全プリセット監査では標準7種＋CI用カスタム3種を対象に、3入力fixture×10プリセットをChromiumとWebKitで比較。パス文字列一致を確認したが、OffscreenCanvasの画素単位ラスタ比較はまだ行っていない。error／messageerrorとfreeze／resumeはテストからEventTarget／documentへdispatchした合成イベントであり、ブラウザが自然発火したものではない。timeout／postMessage例外もテスト用に注入している。入力はbrowser-generated mouse PointerEventsでありApple Pencil／実スタイラスではない。WebKitもLinux上のiPadサイズ・タッチ設定で、実iPad Safariではない。自然発火イベント、実際のタブfreeze／resume統合、実機iPad検証は未完了。
 
 ### P2 — プレビュー品質・長時間入力の検証
 
@@ -105,8 +105,9 @@ v295.3.2 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 
 **追加検証**
 
-- [ ] 全ブラシプリセットで、Worker preview・SVG fallback・最終SVGのラスタ画像を比較する。
-- [ ] 直線、円弧、急カーブ、細かい振動、急な筆圧変化、傾き・twist変化を比較する。
+- [x] Playwright実ブラウザで標準ブラシ7種とCIに投入したカスタムブラシ3種を読み込み、各プリセットで筆圧／速度／傾き変化、急カーブ、1点入力の3 fixture（合計30組）を比較。Chromium・WebKit双方でfreehand preview SVG path、同期fallback path、本番Worker pathの文字列完全一致を確認。ChromiumではWorker error注入後の30組fallbackとWorker再生成後の30組も一致。診断で作品パス・履歴を変更しない。
+- [ ] 実OffscreenCanvas Workerのライブプレビュー画像と、採用rawPointsから作る最終SVGをラスタ化し、全プリセットでピクセル差・境界誤差を比較する。今回の30組試験は幾何パス文字列の一致であり、OffscreenCanvasの画素比較ではない。
+- [ ] 直線、円弧、急カーブ、細かい振動、急な筆圧変化、傾き・twist変化を複数の密度・時間長で比較する。
 - [ ] 対称描画、消しゴムによる分割、保存／再読込、Undo/Redo後の輪郭を比較する。
 - [ ] 1秒・5秒・15秒・高密度入力で、点欠落、終端ずれ、メモリ増加を確認する。
 
@@ -149,7 +150,7 @@ v295.3.2 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 - [x] Worker診断のmessage／messageerror／timeout／closeを一度だけsettleする純粋関数回帰テスト
 - [x] 本番Geometry Worker factoryのfake Worker故障注入・retry・stale generation・fallback入力保持テスト
 - [x] Playwright Chromium／WebKitの本番Geometry Worker fixtureテスト（正常応答、error、messageerror、timeout、postMessage例外、constructor失敗、paused lifecycle、fallback輪郭一致）
-- [x] Playwright実アプリUI E2E（プロジェクト作成、鉛筆ポインター描画、Worker正常系・fallback系、SVG commit、Undo／Redo、保存待ちとプロジェクト切替のデータ分離、障害後のWorker再生成と旧メッセージ遮断、freeze／resume後の再描画、診断UI 2種、固定入力・固定スタイルの本番Worker／fallback完全一致、Worker形状一致18回反復。Chromium 12ケース＋WebKit 1ケース）
+- [x] Playwright実アプリUI E2E（プロジェクト作成、鉛筆ポインター描画、Worker正常系・fallback系、SVG commit、Undo／Redo、保存待ちとプロジェクト切替のデータ分離、障害後のWorker再生成と旧メッセージ遮断、freeze／resume後の再描画、診断UI 2種、固定入力・固定スタイルの本番Worker／fallback完全一致、Worker形状一致18回反復、全7標準＋3 CIカスタムプリセットの3 fixture×30ケース／ブラウザ比較、ChromiumでWorker error後fallback・再生成後の再比較。Chromium 13ケース＋WebKit 2ケース）
 
 ### 実機確認が必要な項目
 
@@ -166,7 +167,7 @@ v295.3.2 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 
 1. P0のiPad実機検証を行い、Pointer Capture・cancel順序・キャンセル後の再描画を確認する。
 2. 実スタイラス入力と、自然発火するWorker異常イベント・タブfreeze／resumeの統合挙動を確認する。
-3. P2の全プリセット輪郭ラスタ比較を実施する。
+3. P2の実OffscreenCanvas Workerプレビューと最終SVGのピクセル単位比較を行い、急カーブ・微振動・高密度／長時間入力へfixtureを拡張する。
 4. iPad実機で長時間描画・保存復元・Undo/Redoを確認する。
 5. 結果をこの計画と該当バージョンの `VALIDATION.md` に記録する。
 6. 次の機能版へ進む前に未完了の実機検証を明示し、合格した版だけを保存する。
