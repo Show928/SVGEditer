@@ -83,14 +83,14 @@ v295.3.2 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 - [x] Playwright実アプリUI E2Eで新規2Dプロジェクト作成→鉛筆ツール→ブラウザPointerEvent描画→本番Geometry Worker／同期fallback→SVG commit→Undo／Redoを確認（Chromium 5ケース、WebKit 1ケース）。
 - [x] Worker確定中の保存待ち（遅延応答→timeout fallback→save完了）と、保存後の2プロジェクト切替・SVGパス分離をChromiumで確認。
 - [ ] ブラウザが自然発火するWorker error／messageerrorとタブfreeze／resumeイベントを、実アプリUI上で確認する。
-- [ ] ブラウザ上の診断UIで正常応答、Worker error、messageerror、timeout、close、再生成を実行する。
+- [x] Playwrightで実アプリの「Worker復旧・ページライフサイクル診断」UIを操作し、13結果行を取得。独立Blob Workerのecho、並列24要求、遅延応答、Worker error、再生成、timeout、close、保留要求解放、8回の再生成、Production Workerの復旧ポリシーを確認（診断全体は実機・長時間試験の警告を含むpartial。失敗項目なし）。
 - [x] Playwright実アプリUI E2EでWorkerのerror／messageerrorイベントをWorkerのEventTargetへdispatchし、fallback確定後の別ストロークで新しいGeometry Workerが再生成されることをChromiumで確認する。
 - [x] error／messageerror／timeout／postMessage例外の後に新規ストロークを確定し、終了済み旧Workerへ遅延messageイベントをdispatchしても現行SVGへ混入しないことを確認する。
 - [x] documentのfreeze／resumeイベントをdispatchし、Lifecycle handlerによるGeometry Worker終了・resume解除・Worker再生成後の再描画をPlaywrightで確認する。
-- [ ] Worker失敗時と非対応時の最終SVGが、同一の `rawPoints` とスタイルから生成されることを比較する。
+- [x] Playwrightで固定の合成入力点4点・同一GPenスタイルを用い、本番Geometry Workerと同期fallbackの最終path文字列が完全一致することを実アプリAPIで比較。Worker error注入時のfallback、Worker再生成後の再一致も確認し、pending要求は0。実ストロークの採用rawPointsは既存UI E2Eでfallbackへ維持されることを確認済み。
 - [x] Worker確定中の保存要求がfinalizationを待ち、保存後のプロジェクト切替で元プロジェクトのパスを保持し、別プロジェクトへ混入しないことをPlaywrightで検証する。
 
-**境界:** Worker fixture試験では本番factory・幾何関数を実ブラウザWorker上で実行。UI E2Eでは実アプリのプロジェクト作成モーダル、鉛筆ツール、ブラウザポインター描画、最終SVG commit、Undo／Redo、保存待ち、プロジェクト切替後のSVG分離、障害後のWorker再生成と再描画、旧Workerメッセージ遮断、freeze／resume後の再描画を検証した。error／messageerrorとfreeze／resumeはテストからEventTarget／documentへdispatchした合成イベントであり、ブラウザが自然発火したものではない。timeout／postMessage例外もテスト用に注入している。入力はbrowser-generated mouse PointerEventsでありApple Pencil／実スタイラスではない。WebKitもLinux上のiPadサイズ・タッチ設定で、実iPad Safariではない。自然発火イベント、実際のタブfreeze／resume統合、実機iPad検証は未完了。
+**境界:** Worker fixture試験では本番factory・幾何関数を実ブラウザWorker上で実行。UI E2Eでは実アプリのプロジェクト作成モーダル、鉛筆ツール、ブラウザポインター描画、最終SVG commit、Undo／Redo、保存待ち、プロジェクト切替後のSVG分離、障害後のWorker再生成と再描画、旧Workerメッセージ遮断、freeze／resume後の再描画、オンスクリーンWorker診断UI、安定性回帰UI、本番Worker／同期fallbackの完全一致を検証した。error／messageerrorとfreeze／resumeはテストからEventTarget／documentへdispatchした合成イベントであり、ブラウザが自然発火したものではない。timeout／postMessage例外もテスト用に注入している。入力はbrowser-generated mouse PointerEventsでありApple Pencil／実スタイラスではない。WebKitもLinux上のiPadサイズ・タッチ設定で、実iPad Safariではない。自然発火イベント、実際のタブfreeze／resume統合、実機iPad検証は未完了。
 
 ### P2 — プレビュー品質・長時間入力の検証
 
@@ -149,7 +149,7 @@ v295.3.2 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 - [x] Worker診断のmessage／messageerror／timeout／closeを一度だけsettleする純粋関数回帰テスト
 - [x] 本番Geometry Worker factoryのfake Worker故障注入・retry・stale generation・fallback入力保持テスト
 - [x] Playwright Chromium／WebKitの本番Geometry Worker fixtureテスト（正常応答、error、messageerror、timeout、postMessage例外、constructor失敗、paused lifecycle、fallback輪郭一致）
-- [x] Playwright実アプリUI E2E（プロジェクト作成、鉛筆ポインター描画、Worker正常系・fallback系、SVG commit、Undo／Redo、保存待ちとプロジェクト切替のデータ分離、障害後のWorker再生成と旧メッセージ遮断、freeze／resume後の再描画。Chromium 11ケース＋WebKit 1ケース）
+- [x] Playwright実アプリUI E2E（プロジェクト作成、鉛筆ポインター描画、Worker正常系・fallback系、SVG commit、Undo／Redo、保存待ちとプロジェクト切替のデータ分離、障害後のWorker再生成と旧メッセージ遮断、freeze／resume後の再描画、診断UI 2種、固定入力・固定スタイルの本番Worker／fallback完全一致、Worker形状一致18回反復。Chromium 12ケース＋WebKit 1ケース）
 
 ### 実機確認が必要な項目
 
