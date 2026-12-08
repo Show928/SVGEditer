@@ -1,0 +1,31 @@
+# 計画・作業ナビゲーション
+
+SVG Studio の計画書は、このフォルダを唯一の入口として管理します。
+
+## まず読むファイル
+
+- **[現行計画（唯一の正本）](PLAN.md)** — 現在地、優先順位、未完了タスク、テスト、リリース条件、次の作業順
+- [過去計画アーカイブ](old/README.md) — 旧計画・旧版計画の参照先
+
+## 現在の状態
+
+- 現行ビルド: `v295.3.2`
+- 公開・編集対象: リポジトリルートの `index.html`
+- 作業ブランチ: `main`（直接反映）
+- 現在の最優先: **P0 iPad実機でのキャンセル／Pointer Capture検証**
+- 次点: P1 Worker自然発火イベントとページ休止・復帰、P2 RGB色差・輪郭距離・入力fixture拡張
+
+## 次の作業（着手順）
+
+1. iPad Safari + Apple Pencilでpointercancel、lostpointercapture、blur、画面非表示の順序を記録する。
+2. キャンセル直後の再描画、preview／Profiler／FramePriorityの残留有無を確認する。
+3. 本番Geometry Workerの自然発火error／messageerrorとタブfreeze／resumeを確認する。
+4. RGB色差・輪郭間距離の比較と、微振動・急な筆圧ピーク・tilt／twist・長時間fixtureを追加する。
+5. 結果を [現行計画](PLAN.md) と該当バージョンの検証記録へ反映する。
+
+## 迷ったときのルール
+
+- 現在のタスク・チェック状態は `plan/PLAN.md` だけを更新する。
+- `plan/old/` は履歴専用。チェック状態を現行進捗として再利用しない。
+- バージョン固有の実装・検証記録は `versions/vX.Y.Z/` に保存する。
+- 公開するアプリはルートの `index.html`。計画フォルダをPagesの公開元に変更しない。
