@@ -43,12 +43,13 @@ function testInitScript() {
     '        if (message && Array.isArray(message.jobs)) {',
     '          window.__svgstudioE2E.geometryMessages += 1;',
     '          const mode = window.__svgstudioE2E.fault;',
+    "          if (mode !== 'normal' && mode !== 'delay-save') { this.__e2eFaultedRequestId = message.id; window.__svgstudioE2E.failedWorker = this; }",
     "          if (mode === 'postMessage') throw new Error('E2E injected geometry postMessage exception');",
     '          if (mode === "error") {',
-    "            this.onerror?.({ message: 'E2E injected geometry Worker error', preventDefault() {} });",
+    "            this.dispatchEvent(new ErrorEvent('error', { message: 'E2E dispatched geometry Worker error' }));",
     '            return;',
     '          }',
-    "          if (mode === 'messageerror') { this.onmessageerror?.({ data: null }); return; }",
+    "          if (mode === 'messageerror') { this.dispatchEvent(new MessageEvent('messageerror', { data: null })); return; }",
     "          if (mode === 'timeout' || mode === 'delay-save') return;",
     '        }',
     '        return nativePostMessage(message, transfer);',
@@ -219,6 +220,110 @@ async function drawThroughUi(page, faultMode) {
   };
 }
 
+async function drawRecoveryStroke(page, scenario) {
+  const before = await page.evaluate(() => ({
+    paths: document.querySelectorAll('#artboard > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist) path[data-svgstudio-pen-engine="unified"]').length,
+    geometry: window.SVGStudioPenGeometryWorker.getState(),
+    workerCount: window.__svgstudioE2E.workers.length,
+  }));
+  await page.evaluate(() => { window.__svgstudioE2E.fault = 'normal'; });
+  await page.waitForTimeout(380);
+
+  const root = page.locator('#artboard > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist)');
+  const bounds = await root.boundingBox();
+  assert.ok(bounds, 'The recovery stroke must have an active SVG canvas');
+  const start = { x: bounds.x + bounds.width * 0.69, y: bounds.y + bounds.height * 0.68 };
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  for (const [dx, dy] of [[14, 7], [31, 21], [52, 11], [73, 32], [96, 19]]) {
+    await page.mouse.move(start.x + dx, start.y + dy, { steps: 2 });
+  }
+  await page.mouse.up();
+
+  await page.waitForFunction(expected => {
+    const paths = document.querySelectorAll('#artboard > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist) path[data-svgstudio-pen-engine="unified"]');
+    const engine = window.SVGStudioDocumentEngine;
+    const worker = window.SVGStudioPenGeometryWorker?.getState?.();
+    return paths.length === expected && !engine?.isPenFinalizationPending?.() &&
+      worker?.pending === 0 && worker?.workerJobs >= 1;
+  }, before.paths + 1, { timeout: 10000 });
+
+  const after = await page.evaluate(() => ({
+    paths: [...document.querySelectorAll('#artboard > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist) path[data-svgstudio-pen-engine="unified"]')].map(node => node.getAttribute('d')),
+    geometry: window.SVGStudioPenGeometryWorker.getState(),
+    workerCount: window.__svgstudioE2E.workers.length,
+    activeWorkers: window.__svgstudioE2E.workers.filter(worker => !worker.__e2eTerminated).length,
+  }));
+  assert.equal(after.paths.length, before.paths + 1, 'A new stroke must commit after Worker recovery');
+  assert.ok(after.geometry.workerJobs > before.geometry.workerJobs, 'The recovery stroke must use a real Worker result');
+  assert.ok(after.workerCount > before.workerCount, 'Recovery must create a fresh Worker instance');
+  assert.equal(after.activeWorkers, 1, 'Only the recovered Worker generation may remain active');
+
+  let staleEventIgnored = null;
+  if (scenario !== 'freeze-resume') {
+    staleEventIgnored = await page.evaluate(() => {
+      const failed = window.__svgstudioE2E.failedWorker;
+      if (!failed) return false;
+      const beforePaths = [...document.querySelectorAll('#artboard > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist) path[data-svgstudio-pen-engine="unified"]')].map(node => node.getAttribute('d'));
+      const staleId = failed.__e2eFaultedRequestId;
+      failed.dispatchEvent(new MessageEvent('message', { data: { id: staleId, paths: ['M 9999 9999'] } }));
+      const afterPaths = [...document.querySelectorAll('#artboard > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist) path[data-svgstudio-pen-engine="unified"]')].map(node => node.getAttribute('d'));
+      return failed.onmessage === null && JSON.stringify(beforePaths) === JSON.stringify(afterPaths);
+    });
+    assert.equal(staleEventIgnored, true, 'A late message dispatched on the terminated Worker must not alter the current SVG document');
+  }
+
+  return {
+    scenario: scenario + '-worker-recovery',
+    workerRestarts: after.geometry.workerRestarts,
+    workerJobsAfterRecovery: after.geometry.workerJobs,
+    workerInstances: after.workerCount,
+    activeWorkers: after.activeWorkers,
+    staleEventIgnored,
+    pathCount: after.paths.length,
+  };
+}
+
+async function verifyFreezeResumeRecovery(page) {
+  const before = await page.evaluate(() => ({
+    state: window.SVGStudioPenGeometryWorker.getState(),
+    workers: window.__svgstudioE2E.workers.length,
+  }));
+  assert.ok(before.state.created, 'A geometry Worker must exist before the lifecycle freeze probe');
+
+  const frozen = await page.evaluate(() => {
+    document.dispatchEvent(new Event('freeze'));
+    const state = window.SVGStudioPenGeometryWorker.getState();
+    return {
+      state,
+      oldWorkerTerminated: window.__svgstudioE2E.workers.at(-1).__e2eTerminated,
+    };
+  });
+  assert.equal(frozen.state.created, false, 'The freeze handler must terminate the active geometry Worker');
+  assert.equal(frozen.state.lifecycle.paused, true);
+  assert.equal(frozen.state.lifecycle.suspended, true);
+  assert.equal(frozen.state.lifecycle.lastEvent, 'freeze');
+  assert.equal(frozen.oldWorkerTerminated, true);
+
+  const resumed = await page.evaluate(() => {
+    document.dispatchEvent(new Event('resume'));
+    return window.SVGStudioPenGeometryWorker.getState();
+  });
+  assert.equal(resumed.lifecycle.paused, false);
+  assert.equal(resumed.lifecycle.suspended, false);
+  assert.equal(resumed.lifecycle.lastEvent, 'resume');
+  assert.equal(resumed.lifecycle.resumeCount, before.state.lifecycle.resumeCount + 1);
+
+  const recovery = await drawRecoveryStroke(page, 'freeze-resume');
+  return {
+    freezeTerminatedWorker: true,
+    resumeClearedLifecycleBlock: true,
+    workerRecreatedAfterResume: recovery.workerInstances > before.workers,
+    workerJobsAfterRecovery: recovery.workerJobsAfterRecovery,
+    pathCount: recovery.pathCount,
+  };
+}
+
 async function verifySaveWaitsForFinalizationAndProjectSwitch(page, originalProjectId) {
   await page.locator('#tools2d [data-tool="鉛筆"]').click();
   await page.waitForFunction(() => window.SVGStudioDocumentEngine?.getState?.().tool === '鉛筆', null, { timeout: 5000 });
@@ -362,11 +467,29 @@ async function runEngine(config, origin, scenarios) {
         const result = await drawThroughUi(page, mode);
         assert.deepEqual(pageErrors, [], 'The application must not raise uncaught page errors');
         results.push({ engine: config.name, ...result });
+        if (config.name === 'Chromium' && ['error', 'messageerror', 'timeout', 'postMessage'].includes(mode)) {
+          const recovery = await drawRecoveryStroke(page, mode);
+          results.push({ engine: config.name, ...recovery });
+        }
         if (config.name === 'Chromium' && mode === 'normal') {
           const projectId = await page.evaluate(() => window.SVGStudioProjectBridge.getCurrentProjectId());
           const switching = await verifySaveWaitsForFinalizationAndProjectSwitch(page, projectId);
           results.push({ engine: config.name, scenario: 'save-wait-and-project-switch', ...switching });
         }
+      } finally {
+        await context.close();
+      }
+    }
+    if (config.name === 'Chromium') {
+      const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+      try {
+        await context.addInitScript(testInitScript());
+        const page = await context.newPage();
+        await waitForApplication(page, origin);
+        await createBlankProject(page, 'E2E-Chromium-freeze-resume');
+        await drawThroughUi(page, 'normal');
+        const lifecycle = await verifyFreezeResumeRecovery(page);
+        results.push({ engine: config.name, scenario: 'freeze-resume-worker-recovery', ...lifecycle });
       } finally {
         await context.close();
       }
@@ -407,7 +530,7 @@ async function main() {
       suite: 'svgstudio-freehand-editor-ui-e2e',
       scenarios: results.length,
       results,
-      note: 'Uses the actual project creation modal, pen toolbar, browser-generated mouse PointerEvents, production Geometry Worker, SVG commit and Undo/Redo controls. It is not Apple Pencil input or physical iPad Safari validation.',
+      note: 'Uses the actual project creation modal, pen toolbar, browser-generated mouse PointerEvents, production Geometry Worker, dispatched Worker EventTarget failures, stale-message isolation, simulated freeze/resume lifecycle events, SVG commit and Undo/Redo controls. Error/lifecycle events are dispatched by the test, not naturally emitted by the browser; it is not Apple Pencil input or physical iPad Safari validation.',
     }));
   } finally {
     await new Promise(resolve => server.close(resolve));
