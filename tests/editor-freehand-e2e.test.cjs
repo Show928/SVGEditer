@@ -575,6 +575,36 @@ async function verifyAllPresetGeometryParity(page, { exerciseFailure = false } =
     const maxContourMeanDistanceP95 = Math.max(...previewRaster.profiles.map(item => item.contourMeanDistanceP95 ?? 999));
     const maxContourP95DistanceP95 = Math.max(...previewRaster.profiles.map(item => item.contourP95DistanceP95 ?? 999));
     const maxContourMaxDistanceP95 = Math.max(...previewRaster.profiles.map(item => item.contourMaxDistanceP95 ?? 999));
+    const minPixelMaskIoUP50 = Math.min(...previewRaster.profiles.map(item => item.pixelMaskIoUP50 ?? 0));
+    const maxPixelMaskMismatchP95 = Math.max(...previewRaster.profiles.map(item => item.pixelMaskMismatchP95 ?? 100));
+    const qualityLimits = {
+      minPixelMaskIoUP50: 0.85,
+      maxPixelMaskMismatchP95: 1.5,
+      maxRgbMaeVisibleP95: 4,
+      maxRgbPixelMismatchP95: 80,
+      maxContourMeanDistanceP95: 1.5,
+      maxContourP95DistanceP95: 1.5,
+      maxContourMaxDistanceP95: 5,
+    };
+    const assertUpperBound = (label, actual, limit, unit, profile) => {
+      assert.ok(Number.isFinite(actual), label + ' must be finite');
+      assert.ok(actual <= limit,
+        label + ' ' + actual + unit + ' exceeded ' + limit + unit + ' (worst profile: ' + (profile || 'unknown') + ')');
+    };
+    assert.ok(Number.isFinite(minPixelMaskIoUP50) && minPixelMaskIoUP50 >= qualityLimits.minPixelMaskIoUP50,
+      'Minimum per-profile alpha-mask IoU P50 ' + minPixelMaskIoUP50 + ' fell below ' + qualityLimits.minPixelMaskIoUP50);
+    assertUpperBound('Alpha-mask mismatch P95', maxPixelMaskMismatchP95, qualityLimits.maxPixelMaskMismatchP95, '%',
+      worstProfile('pixelMaskMismatchP95')?.profile);
+    assertUpperBound('Visible-pixel RGB MAE P95', maxRgbMaeP95, qualityLimits.maxRgbMaeVisibleP95, '',
+      worstProfile('rgbMaeVisibleP95')?.profile);
+    assertUpperBound('Visible-pixel RGB mismatch P95', maxRgbPixelMismatchP95, qualityLimits.maxRgbPixelMismatchP95, '%',
+      worstProfile('rgbPixelMismatchP95')?.profile);
+    assertUpperBound('Symmetric contour mean distance P95', maxContourMeanDistanceP95, qualityLimits.maxContourMeanDistanceP95, 'px',
+      worstProfile('contourMeanDistanceP95')?.profile);
+    assertUpperBound('Symmetric contour P95 distance P95', maxContourP95DistanceP95, qualityLimits.maxContourP95DistanceP95, 'px',
+      worstProfile('contourP95DistanceP95')?.profile);
+    assertUpperBound('Symmetric contour maximum distance P95', maxContourMaxDistanceP95, qualityLimits.maxContourMaxDistanceP95, 'px',
+      worstProfile('contourMaxDistanceP95')?.profile);
   } else if (page.context().browser()?.browserType().name() === 'chromium') {
     assert.fail('Chromium must support the production OffscreenCanvas preview raster comparison: ' + (previewRaster.reason || 'unknown reason'));
   }
@@ -611,8 +641,9 @@ async function verifyAllPresetGeometryParity(page, { exerciseFailure = false } =
       skipped: false, build: previewRaster.build, presets: previewRaster.configuration.presetCount,
       fixtures: previewRaster.configuration.fixtureCount, profiles: previewRaster.profiles.length,
       trials: previewRaster.trials.length,
-      minPixelMaskIoUP50: Math.min(...previewRaster.profiles.map(item => item.pixelMaskIoUP50 ?? 0)),
-      maxPixelMaskMismatchP95: Math.max(...previewRaster.profiles.map(item => item.pixelMaskMismatchP95 ?? 100)),
+      qualityLimits,
+      minPixelMaskIoUP50,
+      maxPixelMaskMismatchP95,
       maxRgbMaeVisibleP95: Math.max(...previewRaster.profiles.map(item => item.rgbMaeVisibleP95 ?? 255)),
       maxRgbPixelMismatchP95: Math.max(...previewRaster.profiles.map(item => item.rgbPixelMismatchP95 ?? 100)),
       maxContourMeanDistanceP95: Math.max(...previewRaster.profiles.map(item => item.contourMeanDistanceP95 ?? 999)),
