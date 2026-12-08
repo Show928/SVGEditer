@@ -27544,16 +27544,22 @@ html[data-frame-priority="on"] #editorApp .canvas-head{--frame-priority-accent:v
     const editor=document.getElementById('editorApp');
     const editorActive=Boolean(editor?.classList.contains('active'));
     const visibleEditorHead=editorActive?[...(editor?.querySelectorAll('.canvas-head')||[])].find(node=>node.getClientRects().length>0):null;
-    const head=visibleEditorHead||document.querySelector('#workspaceSwitcher .canvas-head')||editor?.querySelector('.canvas-head');
-    if(!head)return;
-    if(button?.isConnected&&button.parentElement===head)return;
+    const visibleEditorShell=editorActive?[...(editor?.querySelectorAll('.canvas-shell')||[])].find(node=>node.getClientRects().length>0):null;
+    const host=visibleEditorHead||visibleEditorShell||document.querySelector('#workspaceSwitcher .canvas-head')||editor?.querySelector('.canvas-head');
+    if(!host)return;
     if(!button){
       button=document.createElement('button');button.type='button';button.id='svgstudioFramePriorityToggle';button.className='canvas-head-btn';button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h3l2.2-6 4.2 12 2.4-7H21"/></svg><span data-frame-priority-label>FPS優先</span><i class="frame-priority-dot" aria-hidden="true"></i>';
       button.addEventListener('click',()=>{
         const state=setEnabled(!enabled);const toast=document.getElementById('toast');if(toast){toast.textContent=state?'フレーム優先モードをONにしました':'フレーム優先モードをOFFにしました';toast.classList.add('show');clearTimeout(toast.__framePriorityTimer);toast.__framePriorityTimer=setTimeout(()=>toast.classList.remove('show'),1900);}
       });
-    }else button.remove();
-    const note=head.querySelector('.canvas-head-note');if(note)head.insertBefore(button,note);else head.append(button);
+    }
+    if(host.classList.contains('canvas-shell')){
+      Object.assign(button.style,{position:'absolute',top:'9px',right:'88px',zIndex:'30'});
+      if(button.parentElement!==host)host.append(button);
+    }else{
+      button.style.position='';button.style.top='';button.style.right='';button.style.zIndex='';
+      if(button.parentElement!==host){const note=host.querySelector('.canvas-head-note');if(note)host.insertBefore(button,note);else host.append(button);}
+    }
     updateButton();
   }
   window.SVGStudioFramePriority=Object.freeze({
@@ -27961,19 +27967,33 @@ html[data-frame-priority="on"] #editorApp .canvas-head{--frame-priority-accent:v
     const editor=document.getElementById('editorApp');
     const editorActive=Boolean(editor?.classList.contains('active'));
     const visibleEditorHead=editorActive?[...(editor?.querySelectorAll('.canvas-head')||[])].find(node=>node.getClientRects().length>0):null;
-    const toggle=document.getElementById('svgstudioFramePriorityToggle');
-    if(editorActive&&visibleEditorHead&&toggle&&toggle.parentElement!==visibleEditorHead){
-      const note=visibleEditorHead.querySelector('.canvas-head-note');
-      if(note)visibleEditorHead.insertBefore(toggle,note);else visibleEditorHead.append(toggle);
-    }
     const visibleEditorShell=editorActive?[...(editor?.querySelectorAll('.canvas-shell')||[])].find(node=>node.getClientRects().length>0):null;
-    const shell=visibleEditorShell||document.querySelector('#workspaceSwitcher .canvas-shell')||editor?.querySelector('.canvas-shell');
-    if(!toggle||!shell)return;
+    const visibleHost=visibleEditorHead||visibleEditorShell;
+    const toggle=document.getElementById('svgstudioFramePriorityToggle');
+    if(!toggle||!visibleHost)return;
+    if(visibleHost.classList.contains('canvas-shell')){
+      if(toggle.parentElement!==visibleHost){
+        Object.assign(toggle.style,{position:'absolute',top:'9px',right:'88px',zIndex:'30'});
+        visibleHost.append(toggle);
+      }
+    }else if(toggle.parentElement!==visibleHost){
+      toggle.style.position='';toggle.style.top='';toggle.style.right='';toggle.style.zIndex='';
+      const note=visibleHost.querySelector('.canvas-head-note');
+      if(note)visibleHost.insertBefore(toggle,note);else visibleHost.append(toggle);
+    }
+    const shell=visibleEditorShell||visibleHost;
+    if(!shell)return;
     if(!metricsButton){
       metricsButton=document.createElement('button');metricsButton.type='button';metricsButton.id='svgstudioFrameMetricsToggle';metricsButton.setAttribute('aria-expanded','false');metricsButton.setAttribute('aria-controls','svgstudioFrameMetricsPanel');metricsButton.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18V9m5 9V5m5 13v-6m5 6V3"/></svg><span>計測</span>';
       metricsButton.addEventListener('click',()=>{panelOpen=!panelOpen;metricsButton.setAttribute('aria-expanded',String(panelOpen));if(panel)panel.hidden=!panelOpen;if(panelOpen){wake();paintPanel();}});
     }
-    if(metricsButton.parentElement!==toggle.parentElement)toggle.insertAdjacentElement('afterend',metricsButton);
+    if(visibleHost.classList.contains('canvas-shell')){
+      Object.assign(metricsButton.style,{position:'absolute',top:'9px',right:'10px',zIndex:'31'});
+      if(metricsButton.parentElement!==visibleHost)visibleHost.append(metricsButton);
+    }else if(metricsButton.parentElement!==toggle.parentElement){
+      metricsButton.style.position='';metricsButton.style.top='';metricsButton.style.right='';metricsButton.style.zIndex='';
+      toggle.insertAdjacentElement('afterend',metricsButton);
+    }
     if(!panel){
       panel=document.createElement('section');panel.id='svgstudioFrameMetricsPanel';panel.className='svgstudio-frame-metrics-panel';panel.hidden=true;panel.setAttribute('aria-label','フレーム優先パフォーマンス計測');
       panel.innerHTML='<div class="svgstudio-frame-metrics-head"><strong class="svgstudio-frame-metrics-title">パフォーマンス計測</strong><span class="svgstudio-frame-metrics-state" data-level="0">FPS優先 OFF</span></div><div class="svgstudio-frame-metrics-grid"><div class="svgstudio-frame-metric"><span>表示更新レート推定</span><strong data-metric="refresh">計測中</strong></div><div class="svgstudio-frame-metric"><span>描画中更新率（rAF）</span><strong data-metric="fps">—</strong></div><div class="svgstudio-frame-metric"><span>フレーム時間 P95</span><strong data-metric="p95">—</strong></div><div class="svgstudio-frame-metric"><span>遅延フレーム比率</span><strong data-metric="drops">—</strong></div><div class="svgstudio-frame-metric"><span>入力→描画指示 P95</span><strong data-metric="latency">—</strong></div><div class="svgstudio-frame-metric"><span>入力→Worker描画完了 P95</span><strong data-metric="workerLatency">—</strong></div><div class="svgstudio-frame-metric"><span>Workerプレビュー描画時間</span><strong data-metric="worker">未使用</strong></div><div class="svgstudio-frame-metric"><span>入力サンプル累計</span><strong data-metric="samples">0</strong></div><div class="svgstudio-frame-metric"><span>背景タスク待機</span><strong data-metric="queue">0</strong></div></div><div class="svgstudio-frame-metrics-foot" data-metric="foot">入力から描画までの測定値です。</div>';
