@@ -532,11 +532,16 @@ async function verifyAllPresetGeometryParity(page, { exerciseFailure = false } =
     assert.equal(previewRaster.trials.length, 150, 'Each preset/fixture profile must have three counterbalanced raster trials');
     assert.equal(previewRaster.configuration.presetCount, 10);
     assert.equal(previewRaster.configuration.fixtureCount, 5);
-    assert.deepEqual([...new Set(previewRaster.profiles.map(item => item.presetId))].sort(),
-      [...new Set(previewRaster.profiles.map(item => item.presetId))].sort(), 'Preset identifiers must be stable');
     assert.equal(new Set(previewRaster.profiles.map(item => item.presetId)).size, 10);
     assert.equal(new Set(previewRaster.profiles.map(item => item.fixtureId)).size, 5);
     assert.deepEqual([...new Set(previewRaster.profiles.map(item => item.nominalDurationSeconds))].sort((a, b) => a - b), [1, 5, 15]);
+    assert.deepEqual(previewRaster.configuration.fixtures.map(({ id, count, durationSeconds }) => ({ id, count, durationSeconds })), [
+      { id: 'curve-1s-128', count: 128, durationSeconds: 1 },
+      { id: 'straight-5s-256', count: 256, durationSeconds: 5 },
+      { id: 'arc-5s-256', count: 256, durationSeconds: 5 },
+      { id: 'micro-vibration-1s-256', count: 256, durationSeconds: 1 },
+      { id: 'pressure-tilt-peaks-15s-1024', count: 1024, durationSeconds: 15 },
+    ]);
     assert.equal(previewRaster.configuration.canvas.maskWidth, 320, 'Raster parity must sample the full canvas width');
     assert.equal(previewRaster.configuration.canvas.maskHeight, 180, 'Raster parity must sample the full canvas height');
     assert.equal(previewRaster.configuration.canvas.pixelComparison, 'full-resolution RGBA plus alpha mask');
