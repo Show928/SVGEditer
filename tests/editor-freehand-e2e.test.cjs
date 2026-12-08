@@ -526,6 +526,10 @@ async function verifyAllPresetGeometryParity(page, { exerciseFailure = false } =
     window.__svgstudioE2E.fault = 'normal';
     return await window.SVGStudioPreviewParityBenchmark.run({ trials: 3, timeoutMs: 5000 });
   });
+  const worstProfile = key => !previewRaster.skipped
+    ? previewRaster.profiles.reduce((best, item) =>
+      !best || (Number(item[key]) || 0) > (Number(best[key]) || 0) ? item : best, null)
+    : null;
   if (!previewRaster.skipped) {
     assert.equal(previewRaster.ok, true, 'The production OffscreenCanvas preview benchmark must complete its compressed-point comparison');
     assert.equal(previewRaster.profiles.length, 50, 'The raster benchmark must cover five geometry/duration fixtures for all ten presets');
@@ -563,9 +567,6 @@ async function verifyAllPresetGeometryParity(page, { exerciseFailure = false } =
     const maxContourMeanDistanceP95 = Math.max(...previewRaster.profiles.map(item => item.contourMeanDistanceP95 ?? 999));
     const maxContourP95DistanceP95 = Math.max(...previewRaster.profiles.map(item => item.contourP95DistanceP95 ?? 999));
     const maxContourMaxDistanceP95 = Math.max(...previewRaster.profiles.map(item => item.contourMaxDistanceP95 ?? 999));
-    const worstProfile = key => previewRaster.profiles.reduce((best, item) =>
-      !best || (Number(item[key]) || 0) > (Number(best[key]) || 0) ? item : best, null);
-
   } else if (page.context().browser()?.browserType().name() === 'chromium') {
     assert.fail('Chromium must support the production OffscreenCanvas preview raster comparison: ' + (previewRaster.reason || 'unknown reason'));
   }
