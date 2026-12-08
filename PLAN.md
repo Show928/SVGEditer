@@ -19,7 +19,7 @@ v295.3.2 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 | プレビュー | OffscreenCanvas Worker とSVG fallbackを用意 | iPad実機で遅延・長時間負荷を測定 |
 | 品質圧縮 | 多チャンネル誤差、48点の逐次窓、固定点数上限なし | 全プリセットで表示輪郭と確定輪郭を比較 |
 | 最終SVG | 圧縮前の採用入力点から生成 | 全プリセット・対称描画・消しゴムで視覚比較 |
-| Worker確定処理 | 本番Geometry Workerのerror / messageerror / timeout / lifecycle fallbackを実装。実Worker factoryの故障注入CIも追加 | 実ブラウザで異常系・復帰・最終形状fallbackを確認 |
+| Worker確定処理 | 本番Geometry Workerのerror / messageerror / timeout / lifecycle fallbackを実装。Chromium／WebKitの実Workerブラウザ試験をCI追加 | 実アプリUI経由の描画と実iPad Safariを確認 |
 | キャンセル | 状態遷移と共通cleanupを実装、CI回帰テスト成功 | iPad実機でPointer Capture・cancel順序を確認 |
 | 診断 | opt-in Profilerと座標を含めないペンログを実装 | iPadで採取し実測値を記録 |
 | 公開 | `main/index.html` を公開対象として管理 | GitHub Pagesの公開設定・公開URLを確認 |
@@ -86,7 +86,7 @@ v295.3.2 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 - [ ] Worker失敗時と非対応時の最終SVGが、同一の `rawPoints` とスタイルから生成されることを比較する。
 - [ ] プロジェクト切替中に古い確定結果が新しいドキュメントへ追加されないことを確認する。
 
-**境界:** CIのfake Worker harnessは本番Geometry Workerのfactory・イベントハンドラ・pending fallbackをNode.js上で実行するが、実ブラウザのWorkerイベント配送・タブ休止／復帰・iPad WebKitの統合試験ではない。ブラウザでの故障注入と実機確認は未完了。
+**境界:** Playwright試験はindex.htmlから抽出した本番Geometry Worker factory・幾何関数を、実Chromium／WebKitのWorker環境で実行するfixtureテスト。通常Worker応答は実Workerで検証し、error／messageerrorはハンドラへ合成イベントを渡し、timeoutはCI用に短縮した実タイマーで発火させる。アプリ全体のUI経由の描画ではなく、WebKitもLinux上のiPadサイズ・タッチ設定であり、実iPad Safariではない。実アプリUI経由の統合、ブラウザ自然発火イベント、実機iPad検証は未完了。
 
 ### P2 — プレビュー品質・長時間入力の検証
 
@@ -144,6 +144,7 @@ v295.3.2 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 - [x] Worker診断pending settlementのmessage／messageerror／timeout／二重応答回帰テスト
 - [x] Worker診断のmessage／messageerror／timeout／closeを一度だけsettleする純粋関数回帰テスト
 - [x] 本番Geometry Worker factoryのfake Worker故障注入・retry・stale generation・fallback入力保持テスト
+- [x] Playwright Chromium／WebKitの本番Geometry Worker fixtureテスト（正常応答、error、messageerror、timeout、postMessage例外、constructor失敗、paused lifecycle、fallback輪郭一致）
 
 ### 実機確認が必要な項目
 
@@ -159,7 +160,7 @@ v295.3.2 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 ## 6. 次の作業順
 
 1. P0のiPad実機検証を行い、Pointer Capture・cancel順序・キャンセル後の再描画を確認する。
-2. P1の実ブラウザでmessageerrorを含むWorker異常系を故障注入し、本番Geometry Workerのfallbackと復帰を確認する。
+2. 実アプリUI経由の描画でWorker診断・fallback・finalizationを確認し、自然発火するイベントの統合挙動を検証する。
 3. P2の全プリセット輪郭ラスタ比較を実施する。
 4. iPad実機で長時間描画・保存復元・Undo/Redoを確認する。
 5. 結果をこの計画と該当バージョンの `VALIDATION.md` に記録する。
