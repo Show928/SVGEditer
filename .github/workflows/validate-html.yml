@@ -64,3 +64,5 @@ jobs:
           done
       - name: Run v295.3 stroke compression regression tests
         run: node tests/preview-decimator.test.cjs
+      - name: Run production geometry Worker failure-injection regressions
+        run: node tests/geometry-worker-lifecycle.test.cjs
