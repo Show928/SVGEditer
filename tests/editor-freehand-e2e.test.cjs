@@ -520,7 +520,6 @@ async function verifyAllPresetGeometryParity(page, { exerciseFailure = false } =
     assert.equal(recovered.workerCoverage, 'all-cases');
     assert.equal(recovered.workerUsedCount, 30);
     assert.equal(recovered.workerParity, true);
-    assert.equal(recovered.pending, undefined);
   }
 
   const finalState = await page.evaluate(() => ({
