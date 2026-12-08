@@ -545,6 +545,17 @@ async function verifyAllPresetGeometryParity(page, { exerciseFailure = false } =
     ), 'Every preview trial must report full RGBA error and symmetric contour-distance metrics');
     assert.ok(previewRaster.trials.some(row => row.workerPointCount < row.inputPointCount),
       'At least one preview profile must exercise actual streaming point compression');
+    const maxRgbMaeP95 = Math.max(...previewRaster.profiles.map(item => item.rgbMaeVisibleP95 ?? 255));
+    const maxRgbPixelMismatchP95 = Math.max(...previewRaster.profiles.map(item => item.rgbPixelMismatchP95 ?? 100));
+    const maxContourMeanDistanceP95 = Math.max(...previewRaster.profiles.map(item => item.contourMeanDistanceP95 ?? 999));
+    const maxContourP95DistanceP95 = Math.max(...previewRaster.profiles.map(item => item.contourP95DistanceP95 ?? 999));
+    const maxContourMaxDistanceP95 = Math.max(...previewRaster.profiles.map(item => item.contourMaxDistanceP95 ?? 999));
+    assert.ok(maxRgbMaeP95 <= 5, 'Visible-pixel RGB MAE P95 must remain at or below 5/255');
+    assert.ok(maxRgbPixelMismatchP95 <= 20, 'RGB pixel mismatch P95 must remain at or below 20%');
+    assert.ok(maxContourMeanDistanceP95 <= 0.5, 'Symmetric mean contour distance P95 must remain at or below 0.5 canvas px');
+    assert.ok(maxContourP95DistanceP95 <= 1.5, 'Contour distance P95 must remain at or below 1.5 canvas px');
+    assert.ok(maxContourMaxDistanceP95 <= 2, 'Contour maximum-distance P95 must remain at or below 2 canvas px');
+
   } else if (page.context().browser()?.browserType().name() === 'chromium') {
     assert.fail('Chromium must support the production OffscreenCanvas preview raster comparison: ' + (previewRaster.reason || 'unknown reason'));
   }
