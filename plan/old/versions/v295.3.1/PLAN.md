@@ -33,6 +33,6 @@ CIの構文検査とNode.js回帰テストは成功。ブラウザのPointer Cap
 ## 関連資料
 
 - [現行の全体計画](../../../PLAN.md)
-- [実装記録](IMPLEMENTATION.md)
-- [検証記録](VALIDATION.md)
-- [v295.3基準版](../v295.3/index.html)
+- [実装記録](../../../../versions/v295.3.1/IMPLEMENTATION.md)
+- [検証記録](../../../../versions/v295.3.1/VALIDATION.md)
+- [v295.3基準版](../../../../versions/v295.3/index.html)
