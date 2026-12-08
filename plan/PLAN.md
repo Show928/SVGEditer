@@ -17,8 +17,8 @@ v295.3.2 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 |---|---|---|
 | 入力サンプル | coalesced sample と PointerEvent終端サンプルを収集 | iPad実機で cancel / lost-capture / touch干渉を確認 |
 | プレビュー | OffscreenCanvas Worker とSVG fallbackを用意 | iPad実機で遅延・長時間負荷を測定 |
-| 品質圧縮 | 多チャンネル誤差、48点逐次窓、固定点数上限なし。標準7種＋CIカスタム3種の全パス一致と、圧縮OffscreenCanvasプレビューの320×180全画素alpha比較をChromium・WebKitで検査 | RGB色差、より多様な曲線・微振動・高密度／長時間入力 |
-| 最終SVG | 圧縮前の採用入力点から生成。10プリセット×3 fixtureでpreview path・fallback・Worker path一致。rawPoints SVGと圧縮previewの全57,600 alpha画素を比較 | 対称描画・消しゴム・保存／再読込後の輪郭を実機視覚比較 |
+| 品質圧縮 | 多チャンネル誤差、48点逐次窓、固定点数上限なし。10プリセット×7 fixture×3試行／browserのRGBA・alpha-mask・対称Chamfer比較をCI化し、品質閾値をChromium／WebKitで通過 | 高解像度・DPR違い、実入力密度・長時間負荷、実機表示の比較 |
+| 最終SVG | 圧縮前の採用入力点から生成。10プリセット×3 fixtureでpreview／fallback／Worker path一致。圧縮previewとrawPoints SVGのRGBA・alpha・輪郭差を全画素比較し、対称描画・消しゴム分割・Undo／RedoをUI E2Eで確認 | 保存データの再読込後の輪郭比較と実機視覚比較 |
 | Worker確定処理 | 本番Geometry Workerのerror / messageerror / timeout / lifecycle fallbackを実装。Chromium／WebKitの実Worker試験と実アプリUI E2EをCI追加 | 自然発火イベント・実iPad Safariを確認 |
 | キャンセル | 状態遷移と共通cleanupを実装、CI回帰テスト成功 | iPad実機でPointer Capture・cancel順序を確認 |
 | 診断 | opt-in Profilerと座標を含めないペンログを実装 | iPadで採取し実測値を記録 |
@@ -105,12 +105,17 @@ v295.3.2 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 
 **追加検証**
 
-- [x] Playwright実ブラウザで標準ブラシ7種＋CIカスタム3種（計10）を読み込み、筆圧／速度／傾き変化、急カーブ、1点入力の3 fixture（計30組）を比較。Chromium・WebKit双方でfreehand preview SVG path、同期fallback path、本番Geometry Worker pathの文字列完全一致を確認。ChromiumではWorker error注入後の30組fallback、Worker再生成後の30組も一致。診断で作品パス・履歴は変更しない。
-- [x] 本番OffscreenCanvas preview Worker sourceと48点streaming compressorを使い、10プリセット×128入力点を320×180 canvasの全57,600 alpha画素（threshold 16）でrawPoints SVG rasterと比較（各プリセット3回、計30 trial／browser）。IoUのプリセット別中央値の最小値はChromium 0.99、WebKit 0.95。プリセット別P95不一致率の最大値はChromium 0.03%、WebKit 0.19%。プレビュー点数の中央値削減率は両ブラウザ9.923%。Worker source point countは128を維持し、圧縮はプレビュー側だけに作用。
-- [ ] RGB色差・輪郭間距離を含む比較を追加し、さらに高解像度・倍率違いでも確認する。現状は320×180テストキャンバスのalpha-only比較であり、色差・GPU scanout・実機表示完了の測定ではない。
-- [ ] 直線、円弧、急カーブ、細かい振動、急な筆圧ピーク、tilt／twist変化を個別fixtureに追加し、入力密度と時間長（1秒・5秒・15秒相当）も広げる。
-- [ ] 対称描画、消しゴムによる分割、保存／再読込、Undo/Redo後の輪郭を比較する。
-- [ ] 1秒・5秒・15秒・高密度入力で、点欠落、終端ずれ、メモリ増加を確認する。
+- [x] Playwright実ブラウザで標準ブラシ7種＋CIカスタム3種（計10）の3 fixture（計30組）を比較。Chromium・WebKit双方でfreehand preview SVG path、同期fallback path、本番Geometry Worker pathの文字列完全一致を確認。ChromiumではWorker error注入後の30組fallback、Worker再生成後の30組も一致。
+- [x] 本番OffscreenCanvas preview Worker sourceと48点streaming compressorを使い、10プリセット×7 fixture×3 counterbalanced trial（70 profile／210 trial／browser）で、320×180の全RGBA画素とalpha maskをrawPoints SVGと比較。RGB MAEは両方が可視の画素上、輪郭距離は対称8-neighbor Chamfer距離変換で計測。圧縮点数が実際に削減されるtrialも確認。
+- [x] fixtureを滑らかな曲線（1秒・128点）、直線（5秒・256点）、円弧（5秒・256点）、微振動（1秒・256点）、筆圧・傾きピーク（15秒相当・1,024点）、左右対称（5秒・256点）、4分割放射対称（5秒・256点）へ拡張。時間は合成fixtureの公称時間であり、15秒間の実時間入力を再現したものではない。
+- [x] CI品質ゲートを追加。各profileの試行P95を集約し、最悪profileで判定する。alpha-mask IoU P50の最小値は0.85以上、alpha-mask不一致P95は1.5%以下、可視画素RGB MAE P95は4以下、RGB mismatch P95（いずれかのRGB channel差が4超）は80%以下、対称Chamfer平均距離P95は1.5px以下、輪郭距離P95は1.5px以下、最大距離P95は5px以下。
+- [x] 2026-12-08 CI実測値：Chromiumは最小IoU 0.94、最大alpha不一致P95 0.24%、最大RGB MAE P95 0.72、最大RGB mismatch P95 8.5%、最大Chamfer平均P95 0.21px／輪郭P95 1px／最大距離3px。WebKitはそれぞれ0.88、1.01%、2.75、74.77%、0.94px／1px／4px。両browserで上記品質ゲートを通過。
+- [x] 実アプリUI E2Eで左右対称描画、ベクター消しゴム分割、Undo／Redo、Worker確定待ちの保存要求、プロジェクト切替後のパス分離を確認。これはUI・履歴・保存待ちの検査であり、保存ファイル再読込後の輪郭差計測とは区別する。
+- [ ] 640×360／1280×720等の高解像度、deviceScaleFactor／表示倍率違いでも同じRGBA・alpha・輪郭指標を計測する。
+- [ ] 対称描画・消しゴム分割・保存／再読込・Undo／Redo後の確定SVG輪郭を、プレビューと同じラスタ／Chamfer手順で比較する。
+- [ ] 1秒・5秒・15秒の実時間入力、高密度連続入力で点欠落・終端ずれ・メモリ増加を計測する。合成fixtureの公称時間だけでは長時間安定性を判定しない。
+- [ ] 実機のGPU scanout、画面表示完了、iPad実表示色差は実機で確認する。CIの320×180 test canvas結果で代替しない。
+
 
 ### P3 — 実機診断とプライバシー
 
@@ -168,8 +173,8 @@ v295.3.2 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 
 1. P0のiPad実機検証を行い、Pointer Capture・cancel順序・キャンセル後の再描画を確認する。
 2. 実スタイラス入力と、自然発火するWorker異常イベント・タブfreeze／resumeの統合挙動を確認する。
-3. P2のRGB色差・輪郭間距離比較を追加し、直線・円弧・微振動・急な筆圧ピーク・tilt／twist・高密度／長時間fixtureへ拡張する。
-4. iPad実機で長時間描画・保存復元・Undo/Redoを確認する。
+3. P2の高解像度・deviceScaleFactor・倍率違いへ比較範囲を広げ、保存／再読込・対称描画・消しゴム後の確定輪郭比較を追加する。
+4. 1秒・5秒・15秒の実時間入力と高密度入力で点欠落・メモリ増加を確認し、iPad実機で長時間描画・保存復元・Undo/Redoを確認する。
 5. 結果をこの計画と該当バージョンの `VALIDATION.md` に記録する。
 6. 次の機能版へ進む前に未完了の実機検証を明示し、合格した版だけを保存する。
 
