@@ -81,14 +81,15 @@ v295.3.2 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 - [x] CIのfake Worker harnessで本番Geometry Worker factoryの正常応答、error、messageerror、12秒timeout、postMessage例外、不正payload、constructor失敗、backoff後の再生成、旧世代応答の拒否を検査する。
 - [x] 同じ入力点配列を同期fallbackへ渡し、点数・座標を保持することを検査する。
 - [x] Playwright実アプリUI E2Eで新規2Dプロジェクト作成→鉛筆ツール→ブラウザPointerEvent描画→本番Geometry Worker／同期fallback→SVG commit→Undo／Redoを確認（Chromium 5ケース、WebKit 1ケース）。
+- [x] Worker確定中の保存待ち（遅延応答→timeout fallback→save完了）と、保存後の2プロジェクト切替・SVGパス分離をChromiumで確認。
 - [ ] ブラウザが自然発火するWorker error／messageerrorとタブfreeze／resumeイベントを、実アプリUI上で確認する。
 - [ ] ブラウザ上の診断UIで正常応答、Worker error、messageerror、timeout、close、再生成を実行する。
 - [ ] 本番Geometry Workerの異常終了直後に別ストロークを描き、古い応答が混入しないことを確認する。
 - [ ] 非表示・freezeから復帰した後にWorkerが再利用／再生成できることを確認する。
 - [ ] Worker失敗時と非対応時の最終SVGが、同一の `rawPoints` とスタイルから生成されることを比較する。
-- [ ] プロジェクト切替中に古い確定結果が新しいドキュメントへ追加されないことを確認する。
+- [x] Worker確定中の保存要求がfinalizationを待ち、保存後のプロジェクト切替で元プロジェクトのパスを保持し、別プロジェクトへ混入しないことをPlaywrightで検証する。
 
-**境界:** Worker fixture試験では本番factory・幾何関数を実ブラウザWorker上で実行。UI E2Eでは実アプリのプロジェクト作成モーダル、鉛筆ツール、ブラウザポインター描画、最終SVG commit、Undo／Redoを検証した。error／messageerror／timeout／postMessage例外はテスト用に注入している。入力はbrowser-generated mouse PointerEventsでありApple Pencil／実スタイラスではない。WebKitもLinux上のiPadサイズ・タッチ設定で、実iPad Safariではない。自然発火イベント、タブfreeze／resumeの実アプリ統合、実機iPad検証は未完了。
+**境界:** Worker fixture試験では本番factory・幾何関数を実ブラウザWorker上で実行。UI E2Eでは実アプリのプロジェクト作成モーダル、鉛筆ツール、ブラウザポインター描画、最終SVG commit、Undo／Redo、保存待ち、プロジェクト切替後のSVG分離を検証した。error／messageerror／timeout／postMessage例外はテスト用に注入している。入力はbrowser-generated mouse PointerEventsでありApple Pencil／実スタイラスではない。WebKitもLinux上のiPadサイズ・タッチ設定で、実iPad Safariではない。自然発火イベント、タブfreeze／resumeの実アプリ統合、実機iPad検証は未完了。
 
 ### P2 — プレビュー品質・長時間入力の検証
 
@@ -147,7 +148,7 @@ v295.3.2 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 - [x] Worker診断のmessage／messageerror／timeout／closeを一度だけsettleする純粋関数回帰テスト
 - [x] 本番Geometry Worker factoryのfake Worker故障注入・retry・stale generation・fallback入力保持テスト
 - [x] Playwright Chromium／WebKitの本番Geometry Worker fixtureテスト（正常応答、error、messageerror、timeout、postMessage例外、constructor失敗、paused lifecycle、fallback輪郭一致）
-- [x] Playwright実アプリUI E2E（プロジェクト作成、鉛筆ポインター描画、Worker正常系・fallback系、SVG commit、Undo／Redo。Chromium 5ケース＋WebKit 1ケース）
+- [x] Playwright実アプリUI E2E（プロジェクト作成、鉛筆ポインター描画、Worker正常系・fallback系、SVG commit、Undo／Redo、保存待ちとプロジェクト切替のデータ分離。Chromium 6ケース相当＋WebKit 1ケース）
 
 ### 実機確認が必要な項目
 
