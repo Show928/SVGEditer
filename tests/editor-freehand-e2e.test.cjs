@@ -537,7 +537,7 @@ async function verifyAllPresetGeometryParity(page, { exerciseFailure = false } =
     assert.equal(previewRaster.configuration.presetCount, 10);
     assert.equal(previewRaster.configuration.fixtureCount, 7);
     assert.equal(new Set(previewRaster.profiles.map(item => item.presetId)).size, 10);
-    assert.equal(new Set(previewRaster.profiles.map(item => item.fixtureId)).size, 5);
+    assert.equal(new Set(previewRaster.profiles.map(item => item.fixtureId)).size, 7);
     assert.deepEqual([...new Set(previewRaster.profiles.map(item => item.nominalDurationSeconds))].sort((a, b) => a - b), [1, 5, 15]);
     assert.deepEqual(previewRaster.configuration.fixtures.map(({ id, count, durationSeconds }) => ({ id, count, durationSeconds })), [
       { id: 'curve-1s-128', count: 128, durationSeconds: 1 },
