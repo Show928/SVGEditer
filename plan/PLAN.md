@@ -38,7 +38,7 @@ v295.3.2 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 
 ### P0 — ペンのキャンセル処理を一元化
 
-**状態: コード実装済み・実機検証待ち**
+**状態: コード実装済み・Chromium合成UI E2E成功・実機検証待ち**
 
 **現状と変更内容**
 
@@ -57,6 +57,8 @@ v295.3.2 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 - [x] cleanupを冪等化し、Pointer Capture解放前に操作所有権を解除する。
 - [x] 最終サンプル／確定準備の例外経路を追加する。
 - [x] 状態遷移・二重終了拒否・pointercancel委譲・lost-capture所有権ガードをNode.js回帰テストに追加する。
+- [x] Playwright Chromium実アプリUIで実際のmouse pointerをCaptureした状態から、合成 `pointercancel` と合成 `lostpointercapture` 単独の2経路を確認。pointercancel直後のlostpointercapture重複も発火させ、draft破棄、確定パス0、Geometry Worker要求0、preview pending／表示残留0、Pointer Capture解放、Profiler／FramePriority interaction終了、履歴整合を確認。
+- [x] 両キャンセル経路の直後に新規ストロークを確定し、Geometry Worker使用とUndo／Redo復旧を確認する。
 
 **実機での残り確認**
 
@@ -65,7 +67,7 @@ v295.3.2 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 - [ ] キャンセル直後に新しいストロークを開始でき、preview／Profiler／FramePriorityが残留しないこと。
 - [ ] pointerup後の非同期finalization中にタッチや画面切替が発生しても、確定結果・履歴が壊れないこと。
 
-**判定:** コード構造とNode.js回帰テストは通過。実ブラウザのPointer Captureイベント順序、iPad入力・UI状態の検証は未実施のため、P0全体を実機合格とは扱わない。
+**判定:** コード構造・Node.js回帰テスト・Chromium実アプリUIの合成pointercancel／lostpointercapture E2Eは通過。イベントハンドラーへの合成dispatchとブラウザの実pointer capture状態は検証したが、ブラウザが自然発火するイベント順序、iPad Safari／Apple Pencil、タッチ干渉は未実施。P0全体を実機合格とは扱わない。
 
 ### P1 — geometry Workerの異常系・ライフサイクル検証
 
@@ -156,7 +158,7 @@ v295.3.2 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 - [x] Worker診断のmessage／messageerror／timeout／closeを一度だけsettleする純粋関数回帰テスト
 - [x] 本番Geometry Worker factoryのfake Worker故障注入・retry・stale generation・fallback入力保持テスト
 - [x] Playwright Chromium／WebKitの本番Geometry Worker fixtureテスト（正常応答、error、messageerror、timeout、postMessage例外、constructor失敗、paused lifecycle、fallback輪郭一致）
-- [x] Playwright実アプリUI E2E（プロジェクト作成、鉛筆ポインター描画、Worker正常系・fallback系、SVG commit、Undo／Redo、保存待ちとプロジェクト切替のデータ分離、障害後のWorker再生成と旧メッセージ遮断、freeze／resume後の再描画、診断UI 2種、固定入力・固定スタイルの本番Worker／fallback完全一致、Worker形状一致18回反復、全7標準＋3 CIカスタムプリセットの3 fixture×30ケース／ブラウザ比較、ChromiumでWorker error後fallback・再生成後の再比較。Chromium 13ケース＋WebKit 2ケース）
+- [x] Playwright実アプリUI E2E（プロジェクト作成、鉛筆ポインター描画、Worker正常系・fallback系、SVG commit、Undo／Redo、保存待ちとプロジェクト切替のデータ分離、障害後のWorker再生成と旧メッセージ遮断、freeze／resume後の再描画、pointercancel／lostpointercaptureの2経路と重複cleanup・直後の再描画、診断UI 2種、固定入力・固定スタイルの本番Worker／fallback完全一致、Worker形状一致18回反復、全7標準＋3 CIカスタムプリセットの3 fixture×30ケース／ブラウザ比較、ChromiumでWorker error後fallback・再生成後の再比較。Chromium 14結果行＋WebKit 2結果行）
 
 ### 実機確認が必要な項目
 

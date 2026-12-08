@@ -64,3 +64,39 @@
 3. 高解像度／deviceScaleFactor／表示倍率違いのRGBA・輪郭比較を追加する。
 4. 保存／再読込後と、対称描画・消しゴム・Undo／Redo後の確定輪郭比較を追加する。
 
+
+## 2026-12-08 — Freehand pointer cancellation UI E2E
+
+### 変更内容
+
+- `tests/editor-freehand-e2e.test.cjs` にChromium実アプリUIのキャンセル試験を追加。
+- 実際のmouse pointerをSVG root上でCaptureして描画中に、合成 `pointercancel` をdispatchするケースと、合成 `lostpointercapture` を直接dispatchするケースを分けて検証。
+- pointercancelケースでは続けてlostpointercaptureもdispatchし、二重cleanupが起きないことを確認。
+- cleanup後に新しい通常ストロークを作成し、本番Geometry Workerでの確定とUndo／Redoを検証。
+- 実装コミット: [`bf00d8b`](https://github.com/Show928/SVGEditer/commit/bf00d8b057acb30e0cbd5acee3e8615099301354)。
+- 初回の検証コミット [`9164b58`](https://github.com/Show928/SVGEditer/commit/9164b58cbbcf0f9af4097b23a89bc04c80100e3b) では、テストヘルパーが返さない `pathCount` を参照してassertが失敗。キャンセルcleanupと新しい描画ヘルパー自体は完了していた。検査値を実際の戻り値 `acceptedRawSamples`／`finalPathLength`／`workerJobs` に合わせ、[`d326999`](https://github.com/Show928/SVGEditer/commit/d326999e68401f2e462da712cb466d2162ebb857) で修正。
+
+### 検証結果
+
+- [x] `pointercancel` 後のcleanup: history aligned、finalization pending false、Geometry Worker pending 0、preview pending／visible content 0、FramePriority interaction 0、Pointer Capture解放、確定パス0。
+- [x] `pointercancel` に続く `lostpointercapture` でも二重cleanup・余分なcommitが発生しない。
+- [x] `lostpointercapture` 単独起点でも同じcleanup状態になる。
+- [x] 2経路それぞれのキャンセル直後に新規ストロークを確定。13 raw samples保持、確定path length 679、Geometry Worker job 1、Undo／Redo成功。
+- [x] Playwright Chromium／WebKit E2E: 成功（18 result rows。新規cancel試験はChromium）。
+- [x] 本番Geometry Worker browser integration: 14 scenarios成功。
+- [x] inline JavaScript 41ブロック、preview decimator 20 tests、Geometry Worker lifecycle 55 assertions／8 scenarios成功。
+- [x] GitHub Actions CI: [run 48028237181](https://github.com/Show928/SVGEditer/actions/runs/48028237181) 成功。
+- [x] GitHub Pages: [run 48028235810](https://github.com/Show928/SVGEditer/actions/runs/48028235810) 成功。
+
+### 制約・未解決
+
+- PointerEventはPlaywrightからdispatchした合成イベント。pointerId 1のブラウザmouse pointer Capture状態は確認したが、ブラウザ自然発火のcancel／lost-capture順序を検証したものではない。
+- iPad Safari + Apple Pencil、指タッチ干渉、blur／visibility hiddenの自然発生、実機長時間描画は未確認。P0の実機確認は残る。
+- 既存のP2計測制約（320×180 test canvas、実時間長時間入力・高解像度／DPR・GPU scanout未評価）は継続。
+
+### 次回の優先作業
+
+1. iPad Safari + Apple Pencilでpointercancel／lostpointercapture／blur／画面非表示の自然発火順序と再描画を実測する。
+2. iPad実機のProfiler／ペンログで入力サンプル数、プレビュー遅延、Worker／fallback比、finalization時間、cancel件数を測る。
+3. 高解像度／deviceScaleFactor／表示倍率違いのRGBA・輪郭比較を追加する。
+4. 保存／再読込後と、対称描画・消しゴム・Undo／Redo後の確定輪郭比較を追加する。

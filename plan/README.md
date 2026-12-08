@@ -18,11 +18,13 @@ SVG Studio の計画書は、このフォルダを唯一の入口として管理
 
 ## 次の作業（着手順）
 
-1. iPad Safari + Apple Pencilでpointercancel、lostpointercapture、blur、画面非表示の順序を記録する。
-2. キャンセル直後の再描画、preview／Profiler／FramePriorityの残留有無を確認する。
+1. iPad Safari + Apple Pencilでpointercancel、lostpointercapture、blur、画面非表示の自然な発生順序を記録する。
+2. 実機でキャンセル後の再描画、preview／Profiler／FramePriorityの残留有無とタッチ干渉を確認する。
 3. 本番Geometry Workerの自然発火error／messageerrorとタブfreeze／resumeを確認する。
 4. 高解像度・DPR・表示倍率違いの計測と、保存再読込後の確定輪郭比較を追加する。
 5. 各作業後に [実装進捗ログ](PROGRESS.md) へ変更・検証・残課題を追記し、[現行計画](PLAN.md) を更新する。
+
+> Chromiumではpointercancel／lostpointercaptureの合成UI E2Eを通過済み。実機のApple Pencilイベント順序・iPad Safari動作を検証したという意味ではありません。
 
 ## 迷ったときのルール
 

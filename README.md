@@ -20,6 +20,7 @@ SVGEditer/
 ├── plan/
 │   ├── README.md              # 作業開始時のナビゲーション
 │   ├── PLAN.md                # 現行計画の唯一の正本
+│   ├── PROGRESS.md            # 作業回ごとの実装・検証ログ
 │   └── old/                   # 過去計画専用（現行タスクでは使わない）
 │       ├── README.md
 │       └── versions/          # 旧版の計画・原文
