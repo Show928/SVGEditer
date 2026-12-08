@@ -530,6 +530,17 @@ async function verifyAllPresetGeometryParity(page, { exerciseFailure = false } =
     ? previewRaster.profiles.reduce((best, item) =>
       !best || (Number(item[key]) || 0) > (Number(best[key]) || 0) ? item : best, null)
     : null;
+  const qualityLimits = {
+    minPixelMaskIoUP50: 0.85,
+    maxPixelMaskMismatchP95: 1.5,
+    maxRgbMaeVisibleP95: 4,
+    maxRgbPixelMismatchP95: 80,
+    maxContourMeanDistanceP95: 1.5,
+    maxContourP95DistanceP95: 1.5,
+    maxContourMaxDistanceP95: 5,
+  };
+  let minPixelMaskIoUP50 = null;
+  let maxPixelMaskMismatchP95 = null;
   if (!previewRaster.skipped) {
     assert.equal(previewRaster.ok, true, 'The production OffscreenCanvas preview benchmark must complete its compressed-point comparison');
     assert.equal(previewRaster.profiles.length, 70, 'The raster benchmark must cover seven geometry/duration/symmetry fixtures for all ten presets');
@@ -575,17 +586,8 @@ async function verifyAllPresetGeometryParity(page, { exerciseFailure = false } =
     const maxContourMeanDistanceP95 = Math.max(...previewRaster.profiles.map(item => item.contourMeanDistanceP95 ?? 999));
     const maxContourP95DistanceP95 = Math.max(...previewRaster.profiles.map(item => item.contourP95DistanceP95 ?? 999));
     const maxContourMaxDistanceP95 = Math.max(...previewRaster.profiles.map(item => item.contourMaxDistanceP95 ?? 999));
-    const minPixelMaskIoUP50 = Math.min(...previewRaster.profiles.map(item => item.pixelMaskIoUP50 ?? 0));
-    const maxPixelMaskMismatchP95 = Math.max(...previewRaster.profiles.map(item => item.pixelMaskMismatchP95 ?? 100));
-    const qualityLimits = {
-      minPixelMaskIoUP50: 0.85,
-      maxPixelMaskMismatchP95: 1.5,
-      maxRgbMaeVisibleP95: 4,
-      maxRgbPixelMismatchP95: 80,
-      maxContourMeanDistanceP95: 1.5,
-      maxContourP95DistanceP95: 1.5,
-      maxContourMaxDistanceP95: 5,
-    };
+    minPixelMaskIoUP50 = Math.min(...previewRaster.profiles.map(item => item.pixelMaskIoUP50 ?? 0));
+    maxPixelMaskMismatchP95 = Math.max(...previewRaster.profiles.map(item => item.pixelMaskMismatchP95 ?? 100));
     const assertUpperBound = (label, actual, limit, unit, profile) => {
       assert.ok(Number.isFinite(actual), label + ' must be finite');
       assert.ok(actual <= limit,
