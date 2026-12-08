@@ -532,10 +532,10 @@ async function verifyAllPresetGeometryParity(page, { exerciseFailure = false } =
     : null;
   if (!previewRaster.skipped) {
     assert.equal(previewRaster.ok, true, 'The production OffscreenCanvas preview benchmark must complete its compressed-point comparison');
-    assert.equal(previewRaster.profiles.length, 50, 'The raster benchmark must cover five geometry/duration fixtures for all ten presets');
-    assert.equal(previewRaster.trials.length, 150, 'Each preset/fixture profile must have three counterbalanced raster trials');
+    assert.equal(previewRaster.profiles.length, 70, 'The raster benchmark must cover seven geometry/duration/symmetry fixtures for all ten presets');
+    assert.equal(previewRaster.trials.length, 210, 'Each preset/fixture profile must have three counterbalanced raster trials');
     assert.equal(previewRaster.configuration.presetCount, 10);
-    assert.equal(previewRaster.configuration.fixtureCount, 5);
+    assert.equal(previewRaster.configuration.fixtureCount, 7);
     assert.equal(new Set(previewRaster.profiles.map(item => item.presetId)).size, 10);
     assert.equal(new Set(previewRaster.profiles.map(item => item.fixtureId)).size, 5);
     assert.deepEqual([...new Set(previewRaster.profiles.map(item => item.nominalDurationSeconds))].sort((a, b) => a - b), [1, 5, 15]);
@@ -545,7 +545,15 @@ async function verifyAllPresetGeometryParity(page, { exerciseFailure = false } =
       { id: 'arc-5s-256', count: 256, durationSeconds: 5 },
       { id: 'micro-vibration-1s-256', count: 256, durationSeconds: 1 },
       { id: 'pressure-tilt-peaks-15s-1024', count: 1024, durationSeconds: 15 },
+      { id: 'mirror-x-symmetry-5s-256', count: 256, durationSeconds: 5 },
+      { id: 'radial-4-symmetry-5s-256', count: 256, durationSeconds: 5 },
     ]);
+    const mirrorFixture = previewRaster.configuration.fixtures.find(item => item.id === 'mirror-x-symmetry-5s-256');
+    const radialFixture = previewRaster.configuration.fixtures.find(item => item.id === 'radial-4-symmetry-5s-256');
+    assert.equal(mirrorFixture?.symmetryX, true, 'A mirror-X fixture must be configured');
+    assert.equal(radialFixture?.radial, 4, 'A four-way radial fixture must be configured');
+    assert.ok(previewRaster.profiles.filter(item => item.fixtureId === mirrorFixture.id).every(item => item.symmetry.x === true && item.symmetry.radial === 1));
+    assert.ok(previewRaster.profiles.filter(item => item.fixtureId === radialFixture.id).every(item => item.symmetry.radial === 4));
     assert.equal(previewRaster.configuration.canvas.maskWidth, 320, 'Raster parity must sample the full canvas width');
     assert.equal(previewRaster.configuration.canvas.maskHeight, 180, 'Raster parity must sample the full canvas height');
     assert.equal(previewRaster.configuration.canvas.pixelComparison, 'full-resolution RGBA plus alpha mask');
@@ -898,7 +906,7 @@ async function main() {
       suite: 'svgstudio-freehand-editor-ui-e2e',
       scenarios: results.length,
       results,
-      note: 'Uses actual editor UI controls for project creation, freehand input, Worker lifecycle diagnostics and stability regression; compares preview, synchronous fallback and Worker path strings across all seven built-in presets, three seeded custom presets and three deterministic point fixtures in Chromium and WebKit. It also runs the production OffscreenCanvas preview worker source with the real streaming compressor and compares full-resolution 320x180 RGBA buffers against raw-point SVG raster output for five input fixtures (straight, curve, arc, micro-vibration, pressure/tilt peaks) representing 1s, 5s and 15s durations, including visible-pixel RGB error and symmetric chamfer contour distance. Chromium also verifies all presets through an injected Worker failure and after Worker recreation. Error/lifecycle events are dispatched by the test, not naturally emitted by the browser; it is not Apple Pencil input or physical iPad Safari validation.',
+      note: 'Uses actual editor UI controls for project creation, freehand input, Worker lifecycle diagnostics and stability regression; compares preview, synchronous fallback and Worker path strings across all seven built-in presets, three seeded custom presets and three deterministic point fixtures in Chromium and WebKit. It also runs the production OffscreenCanvas preview worker source with the real streaming compressor and compares full-resolution 320x180 RGBA buffers against raw-point SVG raster output for seven fixtures per preset (straight, curve, arc, micro-vibration, pressure/tilt peaks, mirror-X and four-way radial symmetry) representing 1s, 5s and 15s nominal durations, including visible-pixel RGB error and symmetric chamfer contour distance. Chromium also verifies all presets through an injected Worker failure and after Worker recreation. Error/lifecycle events are dispatched by the test, not naturally emitted by the browser; it is not Apple Pencil input or physical iPad Safari validation.',
     }));
   } finally {
     await new Promise(resolve => server.close(resolve));
