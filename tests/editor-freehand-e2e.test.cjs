@@ -49,7 +49,7 @@ function testInitScript() {
     '            return;',
     '          }',
     "          if (mode === 'messageerror') { this.onmessageerror?.({ data: null }); return; }",
-    "          if (mode === 'timeout') return;",
+    "          if (mode === 'timeout' || mode === 'delay-save') return;",
     '        }',
     '        return nativePostMessage(message, transfer);',
     '      };',
