@@ -240,13 +240,26 @@ async function drawRecoveryStroke(page, scenario) {
   }
   await page.mouse.up();
 
-  await page.waitForFunction(expected => {
-    const paths = document.querySelectorAll('#artboard > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist) path[data-svgstudio-pen-engine="unified"]');
-    const engine = window.SVGStudioDocumentEngine;
-    const worker = window.SVGStudioPenGeometryWorker?.getState?.();
-    return paths.length === expected && !engine?.isPenFinalizationPending?.() &&
-      worker?.pending === 0 && worker?.workerJobs >= 1;
-  }, before.paths + 1, { timeout: 10000 });
+  try {
+    await page.waitForFunction(expected => {
+      const paths = document.querySelectorAll('#artboard > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist) path[data-svgstudio-pen-engine="unified"]');
+      const engine = window.SVGStudioDocumentEngine;
+      const worker = window.SVGStudioPenGeometryWorker?.getState?.();
+      return paths.length === expected && !engine?.isPenFinalizationPending?.() &&
+        worker?.pending === 0 && worker?.workerJobs >= 1;
+    }, before.paths + 1, { timeout: 10000 });
+  } catch (error) {
+    const diagnostics = await page.evaluate(() => ({
+      engine: window.SVGStudioDocumentEngine?.getState?.(),
+      finalizationPending: window.SVGStudioDocumentEngine?.isPenFinalizationPending?.(),
+      geometry: window.SVGStudioPenGeometryWorker?.getState?.(),
+      pathCount: document.querySelectorAll('#artboard > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist) path[data-svgstudio-pen-engine="unified"]').length,
+      fault: window.__svgstudioE2E.fault,
+      geometryMessages: window.__svgstudioE2E.geometryMessages,
+      workers: window.__svgstudioE2E.workers.map(worker => ({ terminated: worker.__e2eTerminated, onmessage: typeof worker.onmessage, onerror: typeof worker.onerror })),
+    }));
+    throw new Error('Worker recovery stroke failed (' + scenario + '): ' + JSON.stringify(diagnostics) + '; ' + error.message);
+  }
 
   const after = await page.evaluate(() => ({
     paths: [...document.querySelectorAll('#artboard > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist) path[data-svgstudio-pen-engine="unified"]')].map(node => node.getAttribute('d')),
