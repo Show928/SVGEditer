@@ -530,6 +530,10 @@ async function verifyAllPresetGeometryParity(page, { exerciseFailure = false } =
     assert.equal(previewRaster.ok, true, 'The production OffscreenCanvas preview benchmark must complete its compressed-point comparison');
     assert.equal(previewRaster.profiles.length, 10, 'The raster benchmark must cover all seven built-in and three seeded custom presets');
     assert.equal(previewRaster.trials.length, 30, 'Each preset must have three counterbalanced raster trials');
+    assert.equal(previewRaster.configuration.canvas.maskWidth, 320, 'Raster parity must sample the full canvas width');
+    assert.equal(previewRaster.configuration.canvas.maskHeight, 180, 'Raster parity must sample the full canvas height');
+    assert.equal(previewRaster.configuration.canvas.pixelComparison, 'full-resolution alpha mask');
+    assert.equal(previewRaster.configuration.canvas.threshold, 16);
     assert.ok(previewRaster.trials.every(row =>
       row.workerSourcePointCount === row.inputPointCount &&
       row.workerPointCount > 0 && row.workerPointCount <= row.inputPointCount &&
@@ -858,7 +862,7 @@ async function main() {
       suite: 'svgstudio-freehand-editor-ui-e2e',
       scenarios: results.length,
       results,
-      note: 'Uses actual editor UI controls for project creation, freehand input, Worker lifecycle diagnostics and stability regression; compares preview, synchronous fallback and Worker path strings across all seven built-in presets, three seeded custom presets and three deterministic point fixtures in Chromium and WebKit. It also runs the production OffscreenCanvas preview worker source with the real streaming compressor and compares its alpha mask against raw-point SVG raster output across all presets where canvas transfer is supported. Chromium also verifies all presets through an injected Worker failure and after Worker recreation. Error/lifecycle events are dispatched by the test, not naturally emitted by the browser; it is not Apple Pencil input or physical iPad Safari validation.',
+      note: 'Uses actual editor UI controls for project creation, freehand input, Worker lifecycle diagnostics and stability regression; compares preview, synchronous fallback and Worker path strings across all seven built-in presets, three seeded custom presets and three deterministic point fixtures in Chromium and WebKit. It also runs the production OffscreenCanvas preview worker source with the real streaming compressor and compares full-resolution 320x180 alpha masks against raw-point SVG raster output across all presets where canvas transfer is supported. Chromium also verifies all presets through an injected Worker failure and after Worker recreation. Error/lifecycle events are dispatched by the test, not naturally emitted by the browser; it is not Apple Pencil input or physical iPad Safari validation.',
     }));
   } finally {
     await new Promise(resolve => server.close(resolve));
