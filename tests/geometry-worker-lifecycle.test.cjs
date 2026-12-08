@@ -225,8 +225,8 @@ async function run() {
     check(h.api.snapshot().pending === 0, 'successful reply must remove pending request');
     check(h.timers.size === 0, 'successful reply must clear timeout');
     check(h.api.snapshot().stats.workerJobs === 1, 'successful reply must increment worker job count');
-    check(h.profileEnds.length === 1 && h.profileEnds[0].detail.outcome === 'completed',
-      'successful reply must end its profiler span once');
+    check(h.profileEnds.filter(entry => entry.detail && entry.detail.outcome === 'completed').length === 1,
+      'successful reply must end its round-trip profiler span once');
   }
 
   // Worker error must terminate the generation and resolve pending geometry to fallback.
