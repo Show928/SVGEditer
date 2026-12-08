@@ -66,8 +66,8 @@ function testInitScript() {
   ].join('\n');
 }
 
-async function waitForApplication(page) {
-  await page.goto('/index.html', { waitUntil: 'domcontentloaded' });
+async function waitForApplication(page, origin) {
+  await page.goto(origin + '/index.html', { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => Boolean(
     window.SVGStudioProjectBridge &&
     window.SVGStudioDocumentEngine &&
@@ -231,7 +231,7 @@ async function runEngine(config, origin, scenarios) {
         const page = await context.newPage();
         const pageErrors = [];
         page.on('pageerror', error => pageErrors.push(error.message));
-        await waitForApplication(page);
+        await waitForApplication(page, origin);
         await createBlankProject(page, 'E2E-' + config.name.replace(/\W+/g, '-') + '-' + mode);
         const result = await drawThroughUi(page, mode);
         assert.deepEqual(pageErrors, [], 'The application must not raise uncaught page errors');
@@ -254,12 +254,13 @@ async function main() {
   });
 
   try {
+    const origin = 'http://127.0.0.1:' + server.address().port;
     const results = [];
     results.push(...await runEngine({
       name: 'Chromium',
       engine: chromium,
       launchOptions: { args: ['--no-sandbox'] },
-    }, ['normal', 'error', 'messageerror', 'timeout', 'postMessage']));
+    }, origin, ['normal', 'error', 'messageerror', 'timeout', 'postMessage']));
 
     results.push(...await runEngine({
       name: 'WebKit tablet viewport',
@@ -268,7 +269,7 @@ async function main() {
       viewport: { width: 1024, height: 1366 },
       deviceScaleFactor: 2,
       hasTouch: true,
-    }, ['normal']));
+    }, origin, ['normal']));
 
     console.log(JSON.stringify({
       ok: true,
