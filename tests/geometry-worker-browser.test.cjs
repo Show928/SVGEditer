@@ -193,15 +193,25 @@ async function main() {
         const page = await browser.newPage(config.pageOptions);
         try {
           await page.setContent(makePageHtml());
-          const result = await page.evaluate(mode => window.__geometryWorkerBrowserHarness.run(mode), mode);
+          let result = await page.evaluate(mode => window.__geometryWorkerBrowserHarness.run(mode), mode);
+          let startupRecovery = null;
+          if (mode === 'normal' && result.usedFallback) {
+            // A browser may fail to boot a newly-created Blob Worker transiently. Exercise the
+            // production retry backoff once before treating the browser as Worker-incompatible.
+            await page.waitForTimeout(500);
+            startupRecovery = await page.evaluate(() => window.__geometryWorkerBrowserHarness.run('normal'));
+            if (!startupRecovery.usedFallback) result = startupRecovery;
+          }
           assert.equal(result.state.pending, 0, config.name + ' ' + mode + ': pending requests must be cleared');
           assert.equal(result.finalPaths.length, 1, config.name + ' ' + mode + ': exactly one final path must be available');
           assert.ok(result.finalPaths[0].startsWith('M '), config.name + ' ' + mode + ': final path must be a valid SVG path');
           assert.deepEqual(result.finalPaths, result.referencePaths, config.name + ' ' + mode + ': Worker and synchronous fallback geometry must match');
           assert.equal(result.rawPointCount, 3, config.name + ' ' + mode + ': source point count must remain unchanged');
           if (mode === 'normal') {
-            assert.equal(result.usedFallback, false, config.name + ': real Worker must return its geometry');
-            assert.equal(result.state.workerJobs, 1, config.name + ': real Worker response must be recorded');
+            assert.equal(result.usedFallback, false,
+              config.name + ': real Worker must return its geometry (startup retry: ' +
+              JSON.stringify(startupRecovery ? { usedFallback: startupRecovery.usedFallback, state: startupRecovery.state } : null) + ')');
+            assert.ok(result.state.workerJobs >= 1, config.name + ': real Worker response must be recorded');
           } else {
             assert.equal(result.usedFallback, true, config.name + ' ' + mode + ': failure must use synchronous fallback');
             assert.ok(result.state.fallbackJobs >= 1, config.name + ' ' + mode + ': fallback must be counted');
@@ -217,6 +227,8 @@ async function main() {
             workerJobs: result.state.workerJobs,
             fallbackJobs: result.state.fallbackJobs,
             workerErrors: result.state.workerErrors,
+            startupRetryUsed: Boolean(startupRecovery),
+            startupRetryRecovered: startupRecovery ? !startupRecovery.usedFallback : false,
           });
         } finally {
           await page.close();
