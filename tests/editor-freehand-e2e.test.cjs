@@ -228,6 +228,8 @@ async function drawRecoveryStroke(page, scenario) {
   }));
   await page.evaluate(() => { window.__svgstudioE2E.fault = 'normal'; });
   await page.waitForTimeout(380);
+  await page.locator('#tools2d [data-tool="鉛筆"]').click();
+  await page.waitForFunction(() => window.SVGStudioDocumentEngine?.getState?.().tool === '鉛筆', { timeout: 5000 });
 
   const root = page.locator('#artboard > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist)');
   const bounds = await root.boundingBox();
