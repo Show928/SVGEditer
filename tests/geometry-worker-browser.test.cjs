@@ -2,7 +2,7 @@
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const { chromium } = require('playwright');
+const { chromium, webkit } = require('playwright');
 
 const html = fs.readFileSync('index.html', 'utf8');
 
@@ -175,63 +175,86 @@ function makePageHtml() {
 }
 
 async function main() {
-  const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
   const results = [];
-  try {
-    for (const mode of ['normal', 'error', 'messageerror', 'silent', 'postMessage', 'constructor']) {
-      const page = await browser.newPage();
-      try {
-        await page.setContent(makePageHtml());
-        const result = await page.evaluate(mode => window.__geometryWorkerBrowserHarness.run(mode), mode);
-        assert.equal(result.state.pending, 0, mode + ': pending requests must be cleared');
-        assert.equal(result.finalPaths.length, 1, mode + ': exactly one final path must be available');
-        assert.ok(result.finalPaths[0].startsWith('M '), mode + ': final path must be a valid SVG path');
-        assert.deepEqual(result.finalPaths, result.referencePaths, mode + ': Worker and synchronous fallback geometry must match');
-        assert.equal(result.rawPointCount, 3, mode + ': source point count must remain unchanged');
-        if (mode === 'normal') {
-          assert.equal(result.usedFallback, false, 'real Chromium Worker must return its geometry');
-          assert.equal(result.state.workerJobs, 1, 'real Worker response must be recorded');
-        } else {
-          assert.equal(result.usedFallback, true, mode + ': failure must use synchronous fallback');
-          assert.ok(result.state.fallbackJobs >= 1, mode + ': fallback must be counted');
-          if (['error', 'messageerror', 'silent', 'postMessage'].includes(mode)) {
-            assert.equal(result.state.failed, true, mode + ': Worker failure must enter retry backoff');
-            assert.equal(result.state.workerTerminated, true, mode + ': faulty Worker must be terminated');
-          }
-        }
-        results.push({mode,usedFallback:result.usedFallback,workerJobs:result.state.workerJobs,fallbackJobs:result.state.fallbackJobs,workerErrors:result.state.workerErrors});
-      } finally {
-        await page.close();
-      }
-    }
+  const engines = [
+    { name: 'Chromium', engine: chromium, launchOptions: { args: ['--no-sandbox'] }, pageOptions: {} },
+    {
+      name: 'WebKit tablet viewport',
+      engine: webkit,
+      launchOptions: {},
+      pageOptions: { viewport: { width: 1024, height: 1366 }, deviceScaleFactor: 2, hasTouch: true },
+    },
+  ];
 
-    const lifecyclePage = await browser.newPage();
+  for (const config of engines) {
+    const browser = await config.engine.launch({ headless: true, ...config.launchOptions });
     try {
-      await lifecyclePage.setContent(makePageHtml());
-      const result = await lifecyclePage.evaluate(() => window.__geometryWorkerBrowserHarness.pauseAndRun());
-      assert.equal(result.workerResult, null);
-      assert.equal(result.workerCount, 0, 'paused lifecycle must not create a Worker');
-      assert.equal(result.hiddenFallbackJobs, 1, 'paused lifecycle must take the hidden fallback route');
-      assert.equal(result.pending, 0, 'paused lifecycle must not leave pending requests');
-      assert.equal(result.fallback.length, 1);
-      results.push({mode:'paused-lifecycle',workerCount:result.workerCount,hiddenFallbackJobs:result.hiddenFallbackJobs});
+      for (const mode of ['normal', 'error', 'messageerror', 'silent', 'postMessage', 'constructor']) {
+        const page = await browser.newPage(config.pageOptions);
+        try {
+          await page.setContent(makePageHtml());
+          const result = await page.evaluate(mode => window.__geometryWorkerBrowserHarness.run(mode), mode);
+          assert.equal(result.state.pending, 0, config.name + ' ' + mode + ': pending requests must be cleared');
+          assert.equal(result.finalPaths.length, 1, config.name + ' ' + mode + ': exactly one final path must be available');
+          assert.ok(result.finalPaths[0].startsWith('M '), config.name + ' ' + mode + ': final path must be a valid SVG path');
+          assert.deepEqual(result.finalPaths, result.referencePaths, config.name + ' ' + mode + ': Worker and synchronous fallback geometry must match');
+          assert.equal(result.rawPointCount, 3, config.name + ' ' + mode + ': source point count must remain unchanged');
+          if (mode === 'normal') {
+            assert.equal(result.usedFallback, false, config.name + ': real Worker must return its geometry');
+            assert.equal(result.state.workerJobs, 1, config.name + ': real Worker response must be recorded');
+          } else {
+            assert.equal(result.usedFallback, true, config.name + ' ' + mode + ': failure must use synchronous fallback');
+            assert.ok(result.state.fallbackJobs >= 1, config.name + ' ' + mode + ': fallback must be counted');
+            if (['error', 'messageerror', 'silent', 'postMessage'].includes(mode)) {
+              assert.equal(result.state.failed, true, config.name + ' ' + mode + ': Worker failure must enter retry backoff');
+              assert.equal(result.state.workerTerminated, true, config.name + ' ' + mode + ': faulty Worker must be terminated');
+            }
+          }
+          results.push({
+            engine: config.name,
+            mode,
+            usedFallback: result.usedFallback,
+            workerJobs: result.state.workerJobs,
+            fallbackJobs: result.state.fallbackJobs,
+            workerErrors: result.state.workerErrors,
+          });
+        } finally {
+          await page.close();
+        }
+      }
+
+      const lifecyclePage = await browser.newPage(config.pageOptions);
+      try {
+        await lifecyclePage.setContent(makePageHtml());
+        const result = await lifecyclePage.evaluate(() => window.__geometryWorkerBrowserHarness.pauseAndRun());
+        assert.equal(result.workerResult, null, config.name + ': paused lifecycle must bypass Worker');
+        assert.equal(result.workerCount, 0, config.name + ': paused lifecycle must not create a Worker');
+        assert.equal(result.hiddenFallbackJobs, 1, config.name + ': paused lifecycle must take hidden fallback');
+        assert.equal(result.pending, 0, config.name + ': paused lifecycle must not leave pending requests');
+        assert.equal(result.fallback.length, 1, config.name + ': paused lifecycle fallback must return geometry');
+        results.push({
+          engine: config.name,
+          mode: 'paused-lifecycle',
+          workerCount: result.workerCount,
+          hiddenFallbackJobs: result.hiddenFallbackJobs,
+        });
+      } finally {
+        await lifecyclePage.close();
+      }
     } finally {
-      await lifecyclePage.close();
+      await browser.close();
     }
-  } finally {
-    await browser.close();
   }
 
   console.log(JSON.stringify({
-    ok:true,
-    suite:'production-geometry-worker-chromium',
-    browser:'Chromium',
-    scenarios:results.length,
+    ok: true,
+    suite: 'production-geometry-worker-cross-browser',
+    browsers: ['Chromium', 'WebKit'],
+    scenarios: results.length,
     results,
-    note:'Real Chromium Worker execution is exercised. error and messageerror are injected as synthetic Worker events; this does not replace iPad Safari/WebKit validation.'
+    note: 'Uses real browser Workers and compares their paths with synchronous fallback. error and messageerror are injected as synthetic handler events. WebKit runs with an iPad-sized viewport and touch enabled; this is not physical iPad Safari validation.',
   }));
 }
-
 main().catch(error => {
   console.error(error);
   process.exitCode = 1;
