@@ -528,8 +528,15 @@ async function verifyAllPresetGeometryParity(page, { exerciseFailure = false } =
   });
   if (!previewRaster.skipped) {
     assert.equal(previewRaster.ok, true, 'The production OffscreenCanvas preview benchmark must complete its compressed-point comparison');
-    assert.equal(previewRaster.profiles.length, 10, 'The raster benchmark must cover all seven built-in and three seeded custom presets');
-    assert.equal(previewRaster.trials.length, 30, 'Each preset must have three counterbalanced raster trials');
+    assert.equal(previewRaster.profiles.length, 50, 'The raster benchmark must cover five geometry/duration fixtures for all ten presets');
+    assert.equal(previewRaster.trials.length, 150, 'Each preset/fixture profile must have three counterbalanced raster trials');
+    assert.equal(previewRaster.configuration.presetCount, 10);
+    assert.equal(previewRaster.configuration.fixtureCount, 5);
+    assert.deepEqual([...new Set(previewRaster.profiles.map(item => item.presetId))].sort(),
+      [...new Set(previewRaster.profiles.map(item => item.presetId))].sort(), 'Preset identifiers must be stable');
+    assert.equal(new Set(previewRaster.profiles.map(item => item.presetId)).size, 10);
+    assert.equal(new Set(previewRaster.profiles.map(item => item.fixtureId)).size, 5);
+    assert.deepEqual([...new Set(previewRaster.profiles.map(item => item.nominalDurationSeconds))].sort((a, b) => a - b), [1, 5, 15]);
     assert.equal(previewRaster.configuration.canvas.maskWidth, 320, 'Raster parity must sample the full canvas width');
     assert.equal(previewRaster.configuration.canvas.maskHeight, 180, 'Raster parity must sample the full canvas height');
     assert.equal(previewRaster.configuration.canvas.pixelComparison, 'full-resolution RGBA plus alpha mask');
@@ -589,7 +596,8 @@ async function verifyAllPresetGeometryParity(page, { exerciseFailure = false } =
     recoveredWorkerParity: recovered?.workerParity ?? null,
     projectPathsLeftBehind: finalState.paths,
     compressedPreviewRaster: previewRaster.skipped ? { skipped: true, reason: previewRaster.reason || null, unsupported: previewRaster.unsupported || [] } : {
-      skipped: false, build: previewRaster.build, profiles: previewRaster.profiles.length,
+      skipped: false, build: previewRaster.build, presets: previewRaster.configuration.presetCount,
+      fixtures: previewRaster.configuration.fixtureCount, profiles: previewRaster.profiles.length,
       trials: previewRaster.trials.length,
       minPixelMaskIoUP50: Math.min(...previewRaster.profiles.map(item => item.pixelMaskIoUP50 ?? 0)),
       maxPixelMaskMismatchP95: Math.max(...previewRaster.profiles.map(item => item.pixelMaskMismatchP95 ?? 100)),
@@ -882,7 +890,7 @@ async function main() {
       suite: 'svgstudio-freehand-editor-ui-e2e',
       scenarios: results.length,
       results,
-      note: 'Uses actual editor UI controls for project creation, freehand input, Worker lifecycle diagnostics and stability regression; compares preview, synchronous fallback and Worker path strings across all seven built-in presets, three seeded custom presets and three deterministic point fixtures in Chromium and WebKit. It also runs the production OffscreenCanvas preview worker source with the real streaming compressor and compares full-resolution 320x180 RGBA buffers against raw-point SVG raster output, including visible-pixel RGB error and symmetric chamfer contour distance. Chromium also verifies all presets through an injected Worker failure and after Worker recreation. Error/lifecycle events are dispatched by the test, not naturally emitted by the browser; it is not Apple Pencil input or physical iPad Safari validation.',
+      note: 'Uses actual editor UI controls for project creation, freehand input, Worker lifecycle diagnostics and stability regression; compares preview, synchronous fallback and Worker path strings across all seven built-in presets, three seeded custom presets and three deterministic point fixtures in Chromium and WebKit. It also runs the production OffscreenCanvas preview worker source with the real streaming compressor and compares full-resolution 320x180 RGBA buffers against raw-point SVG raster output for five input fixtures (straight, curve, arc, micro-vibration, pressure/tilt peaks) representing 1s, 5s and 15s durations, including visible-pixel RGB error and symmetric chamfer contour distance. Chromium also verifies all presets through an injected Worker failure and after Worker recreation. Error/lifecycle events are dispatched by the test, not naturally emitted by the browser; it is not Apple Pencil input or physical iPad Safari validation.',
     }));
   } finally {
     await new Promise(resolve => server.close(resolve));
