@@ -13902,9 +13902,8 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
           }
           if(d.type==='probe'){
             if(!ctx||!canvas)throw new Error('Preview surface unavailable');
-            const image=ctx.getImageData(0,0,canvas.width,canvas.height),cols=canvas.width,rows=canvas.height,mask=[];
-            for(let i=3;i<image.data.length;i+=4)mask.push(image.data[i]>16?1:0);
-            postMessage({type:'probe',seq:d.seq,cols,rows,mask});return;
+            const image=ctx.getImageData(0,0,canvas.width,canvas.height),cols=canvas.width,rows=canvas.height,rgba=image.data.buffer;
+            postMessage({type:'probe',seq:d.seq,cols,rows,rgba},[rgba]);return;
           }
           if(d.type==='clear'){clear();previewCompressor=createStrokeCompressorState([],{});lastSeq=0;postMessage({type:'cleared',seq:d.seq||0});return;}
         }catch(error){postMessage({type:'error',message:String(error&&error.message||error).slice(0,180),seq:d.seq||0});}
@@ -14080,15 +14079,80 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
       return pending.promise;
     };
     const sampleMask=imageData=>{
-      const mask=[];
-      for(let i=3;i<imageData.data.length;i+=4)mask.push(imageData.data[i]>16?1:0);
+      const data=imageData?.data||imageData;
+      if(!data||data.length%4!==0)return [];
+      const mask=new Uint8Array(data.length/4);
+      for(let i=0,j=3;i<mask.length;i++,j+=4)mask[i]=data[j]>16?1:0;
       return mask;
     };
     const compareMasks=(a,b)=>{
-      if(!Array.isArray(a)||a.length!==b.length)return {iou:0,mismatchPercent:100,union:0};
+      if(!a||!b||a.length!==b.length)return {iou:0,mismatchPercent:100,union:0};
       let intersection=0,union=0,mismatch=0;
       for(let i=0;i<b.length;i++){const av=a[i]?1:0,bv=b[i]?1:0;if(av&&bv)intersection++;if(av||bv)union++;if(av!==bv)mismatch++;}
       return {iou:union?Number((intersection/union).toFixed(4)):0,mismatchPercent:Number((mismatch/b.length*100).toFixed(2)),union};
+    };
+    const compareRgba=(workerRgba,svgRgba,workerMask,svgMask)=>{
+      if(!workerRgba||!svgRgba||workerRgba.length!==svgRgba.length||workerRgba.length%4!==0)throw new Error('RGBA comparison buffer length mismatch');
+      const pixels=workerRgba.length/4;let alphaError=0,rgbError=0,rgbMismatchPixels=0,rgbMaxAbsError=0,visiblePixels=0;
+      for(let i=0;i<pixels;i++){
+        const offset=i*4,aa=workerRgba[offset+3],ba=svgRgba[offset+3];
+        alphaError+=Math.abs(aa-ba);
+        if(workerMask[i]||svgMask[i]){
+          visiblePixels++;let pixelMax=0;
+          for(let c=0;c<3;c++){const diff=Math.abs(workerRgba[offset+c]-svgRgba[offset+c]);rgbError+=diff;pixelMax=Math.max(pixelMax,diff);rgbMaxAbsError=Math.max(rgbMaxAbsError,diff);}
+          if(pixelMax>4)rgbMismatchPixels++;
+        }
+      }
+      return {
+        alphaMae:Number((alphaError/Math.max(1,pixels)).toFixed(4)),
+        rgbMaeVisible:Number((rgbError/Math.max(1,visiblePixels*3)).toFixed(4)),
+        rgbPixelMismatchPercent:Number((rgbMismatchPixels/Math.max(1,visiblePixels)*100).toFixed(3)),
+        rgbMaxAbsError,visiblePixels
+      };
+    };
+    const contourBoundary=(mask,width,height)=>{
+      const edge=[];
+      for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+        const index=y*width+x;if(!mask[index])continue;
+        if(x===0||x===width-1||y===0||y===height-1||!mask[index-1]||!mask[index+1]||!mask[index-width]||!mask[index+width])edge.push(index);
+      }
+      return edge;
+    };
+    const contourDistanceField=(boundary,width,height)=>{
+      const size=width*height,inf=1e6,diagonal=Math.SQRT2,field=new Float32Array(size);field.fill(inf);
+      for(const index of boundary)field[index]=0;
+      for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+        const i=y*width+x;let d=field[i];
+        if(x>0)d=Math.min(d,field[i-1]+1);
+        if(y>0)d=Math.min(d,field[i-width]+1);
+        if(x>0&&y>0)d=Math.min(d,field[i-width-1]+diagonal);
+        if(x<width-1&&y>0)d=Math.min(d,field[i-width+1]+diagonal);
+        field[i]=d;
+      }
+      for(let y=height-1;y>=0;y--)for(let x=width-1;x>=0;x--){
+        const i=y*width+x;let d=field[i];
+        if(x<width-1)d=Math.min(d,field[i+1]+1);
+        if(y<height-1)d=Math.min(d,field[i+width]+1);
+        if(x<width-1&&y<height-1)d=Math.min(d,field[i+width+1]+diagonal);
+        if(x>0&&y<height-1)d=Math.min(d,field[i+width-1]+diagonal);
+        field[i]=d;
+      }
+      return field;
+    };
+    const compareContours=(workerMask,svgMask,width,height)=>{
+      const workerBoundary=contourBoundary(workerMask,width,height),svgBoundary=contourBoundary(svgMask,width,height);
+      if(!workerBoundary.length||!svgBoundary.length)return {meanDistancePx:null,p95DistancePx:null,maxDistancePx:null,workerBoundaryPixels:workerBoundary.length,svgBoundaryPixels:svgBoundary.length};
+      const workerField=contourDistanceField(workerBoundary,width,height),svgField=contourDistanceField(svgBoundary,width,height),distances=[];
+      let total=0,max=0;
+      for(const index of workerBoundary){const distance=svgField[index];distances.push(distance);total+=distance;max=Math.max(max,distance);}
+      for(const index of svgBoundary){const distance=workerField[index];distances.push(distance);total+=distance;max=Math.max(max,distance);}
+      const sorted=distances.slice().sort((a,b)=>a-b),p95=sorted[Math.min(sorted.length-1,Math.max(0,Math.ceil(sorted.length*.95)-1))];
+      return {
+        meanDistancePx:Number((total/Math.max(1,distances.length)).toFixed(4)),
+        p95DistancePx:Number(p95.toFixed(4)),
+        maxDistancePx:Number(max.toFixed(4)),
+        workerBoundaryPixels:workerBoundary.length,svgBoundaryPixels:svgBoundary.length
+      };
     };
     const percentile=(values,p)=>{const v=values.filter(Number.isFinite).slice().sort((a,b)=>a-b);if(!v.length)return null;const index=Math.max(0,Math.min(v.length-1,Math.ceil(Math.max(0,Math.min(1,p))*v.length)-1));return Number(v[index].toFixed(2));};
     const describe=(values)=>{
@@ -14131,8 +14195,10 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
         const probe=await request('probe',seq);
         if(Number(drawn.sourcePoints)!==points.length)throw new Error('Worker source point-count mismatch');
         if(!Number.isInteger(Number(drawn.points))||Number(drawn.points)<1||Number(drawn.points)>points.length)throw new Error('Worker compressed preview point-count mismatch');
-        if(!Array.isArray(probe.mask)||probe.mask.length!==cols*rows)throw new Error('Worker probe mask length mismatch');
-        return {mask:probe.mask,points:Number(drawn.points)||0,sourcePoints:Number(drawn.sourcePoints)||0,renderMs:Number(drawn.ms)||0,roundTripMs:Number((performance.now()-sentAt).toFixed(2))};
+        if(!(probe.rgba instanceof ArrayBuffer)||probe.rgba.byteLength!==cols*rows*4)throw new Error('Worker RGBA probe buffer length mismatch');
+        const rgba=new Uint8ClampedArray(probe.rgba),mask=sampleMask(rgba);
+        if(mask.length!==cols*rows)throw new Error('Worker alpha mask length mismatch');
+        return {mask,rgba,points:Number(drawn.points)||0,sourcePoints:Number(drawn.sourcePoints)||0,renderMs:Number(drawn.ms)||0,roundTripMs:Number((performance.now()-sentAt).toFixed(2))};
       };
       const renderSvg=async(profile,points,style)=>{
         assertVisible();const started=performance.now();
@@ -14150,8 +14216,8 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
           }
           if(!imageLike){svgUrl=URL.createObjectURL(svgBlob);imageLike=new Image();await new Promise((resolve,reject)=>{imageLike.onload=resolve;imageLike.onerror=()=>reject(new Error('SVG image decode failed'));imageLike.src=svgUrl;});}
           svgContext.clearRect(0,0,width,height);svgContext.drawImage(imageLike,0,0,width,height);
-          const mask=sampleMask(svgContext.getImageData(0,0,width,height));
-          return {mask,renderMs:Number((performance.now()-started).toFixed(2))};
+          const imageData=svgContext.getImageData(0,0,width,height),rgba=new Uint8ClampedArray(imageData.data),mask=sampleMask(rgba);
+          return {mask,rgba,renderMs:Number((performance.now()-started).toFixed(2))};
         }finally{try{imageLike?.close?.();}catch(_){}if(svgUrl)URL.revokeObjectURL(svgUrl);}
       };
       for(let profileIndex=0;profileIndex<profiles.length;profileIndex++){
@@ -14171,14 +14237,14 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
             if(renderer==='worker')workerResult=await renderWorker(profile,points,style);
             else svgResult=await renderSvg(profile,points,style);
           }
-          const comparison=compareMasks(workerResult.mask,svgResult.mask);
+          const comparison=compareMasks(workerResult.mask,svgResult.mask),colorComparison=compareRgba(workerResult.rgba,svgResult.rgba,workerResult.mask,svgResult.mask),contourComparison=compareContours(workerResult.mask,svgResult.mask,width,height);
           const ratio=svgResult.renderMs>0?Number((workerResult.roundTripMs/svgResult.renderMs).toFixed(3)):null;
-          allTrials.push({profile:profile.name,presetId:profile.id,custom:profile.custom===true,trial:trial+1,measurementOrder:workerFirst?'worker-first':'svg-first',inputPointCount:points.length,workerSourcePointCount:workerResult.sourcePoints,workerPointCount:workerResult.points,workerReductionPercent:Number((Math.max(0,(points.length-workerResult.points)/Math.max(1,points.length))*100).toFixed(2)),workerRenderMs:workerResult.renderMs,workerRoundTripMs:workerResult.roundTripMs,svgMainThreadRenderMs:svgResult.renderMs,workerRoundTripToSvgRatio:ratio,pixelMaskIoU:comparison.iou,pixelMaskMismatchPercent:comparison.mismatchPercent,pixelMaskUnion:comparison.union});
+          allTrials.push({profile:profile.name,presetId:profile.id,custom:profile.custom===true,trial:trial+1,measurementOrder:workerFirst?'worker-first':'svg-first',inputPointCount:points.length,workerSourcePointCount:workerResult.sourcePoints,workerPointCount:workerResult.points,workerReductionPercent:Number((Math.max(0,(points.length-workerResult.points)/Math.max(1,points.length))*100).toFixed(2)),workerRenderMs:workerResult.renderMs,workerRoundTripMs:workerResult.roundTripMs,svgMainThreadRenderMs:svgResult.renderMs,workerRoundTripToSvgRatio:ratio,pixelMaskIoU:comparison.iou,pixelMaskMismatchPercent:comparison.mismatchPercent,pixelMaskUnion:comparison.union,alphaMae:colorComparison.alphaMae,rgbMaeVisible:colorComparison.rgbMaeVisible,rgbPixelMismatchPercent:colorComparison.rgbPixelMismatchPercent,rgbMaxAbsError:colorComparison.rgbMaxAbsError,contourMeanDistancePx:contourComparison.meanDistancePx,contourP95DistancePx:contourComparison.p95DistancePx,contourMaxDistancePx:contourComparison.maxDistancePx,workerContourPixels:contourComparison.workerBoundaryPixels,svgContourPixels:contourComparison.svgBoundaryPixels});
         }
       }
       const summaries=profiles.map(profile=>{
         const rows=allTrials.filter(row=>row.profile===profile.name),workerFirst=rows.filter(row=>row.measurementOrder==='worker-first').length,svgFirst=rows.length-workerFirst;
-        return {profile:profile.name,presetId:profile.id,custom:profile.custom===true,points:profile.count,trials:rows.length,orderBalance:{workerFirst,svgFirst,balanced:Math.abs(workerFirst-svgFirst)<=1},workerPreviewPointsP50:percentile(rows.map(x=>x.workerPointCount),.5),workerReductionPercentP50:percentile(rows.map(x=>x.workerReductionPercent),.5),workerRender:describe(rows.map(x=>x.workerRenderMs)),workerRoundTrip:describe(rows.map(x=>x.workerRoundTripMs)),svgMainThreadRender:describe(rows.map(x=>x.svgMainThreadRenderMs)),workerRoundTripToSvgRatioP50:percentile(rows.map(x=>x.workerRoundTripToSvgRatio),.5),pixelMaskIoUP50:percentile(rows.map(x=>x.pixelMaskIoU),.5),pixelMaskMismatchP95:percentile(rows.map(x=>x.pixelMaskMismatchPercent),.95)};
+        return {profile:profile.name,presetId:profile.id,custom:profile.custom===true,points:profile.count,trials:rows.length,orderBalance:{workerFirst,svgFirst,balanced:Math.abs(workerFirst-svgFirst)<=1},workerPreviewPointsP50:percentile(rows.map(x=>x.workerPointCount),.5),workerReductionPercentP50:percentile(rows.map(x=>x.workerReductionPercent),.5),workerRender:describe(rows.map(x=>x.workerRenderMs)),workerRoundTrip:describe(rows.map(x=>x.workerRoundTripMs)),svgMainThreadRender:describe(rows.map(x=>x.svgMainThreadRenderMs)),workerRoundTripToSvgRatioP50:percentile(rows.map(x=>x.workerRoundTripToSvgRatio),.5),pixelMaskIoUP50:percentile(rows.map(x=>x.pixelMaskIoU),.5),pixelMaskMismatchP95:percentile(rows.map(x=>x.pixelMaskMismatchPercent),.95),alphaMaeP95:percentile(rows.map(x=>x.alphaMae),.95),rgbMaeVisibleP95:percentile(rows.map(x=>x.rgbMaeVisible),.95),rgbPixelMismatchP95:percentile(rows.map(x=>x.rgbPixelMismatchPercent),.95),contourMeanDistanceP95:percentile(rows.map(x=>x.contourMeanDistancePx),.95),contourP95DistanceP95:percentile(rows.map(x=>x.contourP95DistancePx),.95),contourMaxDistanceP95:percentile(rows.map(x=>x.contourMaxDistancePx),.95)};
       });
       const workerFirstRows=allTrials.filter(row=>row.measurementOrder==='worker-first'),svgFirstRows=allTrials.filter(row=>row.measurementOrder==='svg-first');
       const allWorker=describe(allTrials.map(x=>x.workerRoundTripMs)),allSvg=describe(allTrials.map(x=>x.svgMainThreadRenderMs));
@@ -14190,7 +14256,7 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
       if(allSvg.cvPercent!==null&&allSvg.cvPercent>35)warnings.push('SVG処理時間の変動係数が35%を超えています。負荷変動の少ない状態で再測定してください。');
       if(Math.abs(workerFirstRows.length-svgFirstRows.length)>1)warnings.push('測定順の件数が均等ではありません。');
       const orderBalance={workerFirst:workerFirstRows.length,svgFirst:svgFirstRows.length,balanced:Math.abs(workerFirstRows.length-svgFirstRows.length)<=1};
-      const compressedAny=allTrials.some(row=>row.workerPointCount<row.inputPointCount),report={build:'v295.3-preview-raster-parity',schemaVersion:3,ok:profiles.length>0&&allTrials.length===profiles.length*repeatCount&&allTrials.every(row=>row.workerSourcePointCount===row.inputPointCount&&row.workerPointCount>0&&row.workerPointCount<=row.inputPointCount&&row.pixelMaskUnion>0)&&compressedAny&&summaries.every(item=>item.orderBalance.balanced),version:3,protocol:'streaming-compression-counterbalanced-warmup-v3',createdAt:stamp,benchmark:'compressed OffscreenCanvas Worker preview vs raw-point SVG final outline',environment:{...featureSet,runtime:runtimeEnvironment},configuration:{presetCount:profiles.length,builtinPresetCount:BUILTIN_PEN_PRESETS.length,customPresetCount:customBrushPresets.length,sourcePointsPerPreset:profiles.map(item=>({id:item.id,count:item.count})),trialsPerProfile:repeatCount,warmupsPerRendererPerProfile:1,sessionOrderSeed,measurementOrder:'交互化（セッション開始方向をseedで反転し、プロファイルと試行番号で各試行を交互化）',compression:{blockSize:STROKE_COMPRESSION_BLOCK_SIZE,positionToleranceCssPx:.18,widthToleranceCssPx:.18,pressureTolerance:.035},canvas:{width,height,maskWidth:cols,maskHeight:rows,pixelComparison:'full-resolution alpha mask',threshold:16}},profiles:summaries,orderBalance,repeatability:{workerRoundTrip:allWorker,svgMainThreadRender:allSvg,workerRoundTripByOrder:workerOrderStats,svgMainThreadRenderByOrder:svgOrderStats,workerOrderEffectPercent:orderDeltaPercent(workerOrderStats.workerFirst,workerOrderStats.svgFirst),svgOrderEffectPercent:orderDeltaPercent(svgOrderStats.workerFirst,svgOrderStats.svgFirst)},trials:allTrials,warmups,statistics:{workerRender:describe(allTrials.map(x=>x.workerRenderMs)),workerRoundTrip:allWorker,svgMainThreadRender:allSvg},warnings,conclusion:'none — この結果だけで自動モード切替や端末最適値変更は行いません',documentMutated:false,artworkCommitted:false,inputSamplesDiscarded:false,limitations:['Worker描画は本番と同じWorkerソースを使う隔離キャンバス試験です','SVG側は本番と同じパス生成関数を使うオフスクリーン比較です','各レンダラーにプロファイルごとのウォームアップを1回行い、測定順を交互化します','ピクセル比較は320×180キャンバスの全ピクセルalpha mask（alpha threshold 16）であり、RGB色差、画面走査・GPU表示完了は測定しません','Workerプレビューには本番と同じ48点streaming compressorを通したsource pointsを送り、SVG側には圧縮していないsource pointsを使います','実ブラウザーの負荷・温度・電源状態・バックグラウンドタブ等で結果が変わります','この結果だけで自動モード切替や端末最適値変更は行いません']};
+      const compressedAny=allTrials.some(row=>row.workerPointCount<row.inputPointCount),measurementCoverage=allTrials.every(row=>[row.alphaMae,row.rgbMaeVisible,row.rgbPixelMismatchPercent,row.contourMeanDistancePx,row.contourP95DistancePx,row.contourMaxDistancePx].every(Number.isFinite)&&row.workerContourPixels>0&&row.svgContourPixels>0),report={build:'v295.3-preview-color-contour-parity',schemaVersion:4,ok:profiles.length>0&&allTrials.length===profiles.length*repeatCount&&allTrials.every(row=>row.workerSourcePointCount===row.inputPointCount&&row.workerPointCount>0&&row.workerPointCount<=row.inputPointCount&&row.pixelMaskUnion>0)&&measurementCoverage&&compressedAny&&summaries.every(item=>item.orderBalance.balanced),version:4,protocol:'streaming-compression-rgba-contour-counterbalanced-v4',createdAt:stamp,benchmark:'compressed OffscreenCanvas Worker preview vs raw-point SVG final outline',environment:{...featureSet,runtime:runtimeEnvironment},configuration:{presetCount:profiles.length,builtinPresetCount:BUILTIN_PEN_PRESETS.length,customPresetCount:customBrushPresets.length,sourcePointsPerPreset:profiles.map(item=>({id:item.id,count:item.count})),trialsPerProfile:repeatCount,warmupsPerRendererPerProfile:1,sessionOrderSeed,measurementOrder:'交互化（セッション開始方向をseedで反転し、プロファイルと試行番号で各試行を交互化）',compression:{blockSize:STROKE_COMPRESSION_BLOCK_SIZE,positionToleranceCssPx:.18,widthToleranceCssPx:.18,pressureTolerance:.035},canvas:{width,height,maskWidth:cols,maskHeight:rows,pixelComparison:'full-resolution RGBA plus alpha mask',alphaThreshold:16},colorMetrics:{rgbMae:'visible-union pixels, mean absolute error per RGB channel',rgbPixelMismatchThreshold:4,alphaMae:'all pixels, 0-255'},contourMetrics:{method:'symmetric 8-neighbor chamfer distance transform',units:'canvas pixels',threshold:16}},profiles:summaries,orderBalance,repeatability:{workerRoundTrip:allWorker,svgMainThreadRender:allSvg,workerRoundTripByOrder:workerOrderStats,svgMainThreadRenderByOrder:svgOrderStats,workerOrderEffectPercent:orderDeltaPercent(workerOrderStats.workerFirst,workerOrderStats.svgFirst),svgOrderEffectPercent:orderDeltaPercent(svgOrderStats.workerFirst,svgOrderStats.svgFirst)},trials:allTrials,warmups,statistics:{workerRender:describe(allTrials.map(x=>x.workerRenderMs)),workerRoundTrip:allWorker,svgMainThreadRender:allSvg},warnings,conclusion:'none — この結果だけで自動モード切替や端末最適値変更は行いません',documentMutated:false,artworkCommitted:false,inputSamplesDiscarded:false,limitations:['Worker描画は本番と同じWorkerソースを使う隔離キャンバス試験です','SVG側は本番と同じパス生成関数を使うオフスクリーン比較です','各レンダラーにプロファイルごとのウォームアップを1回行い、測定順を交互化します','画素比較は320×180キャンバスの全ピクセルRGBAであり、RGB MAEはalpha union上、輪郭距離はalpha threshold 16の輪郭に対する8近傍Chamfer近似です','RGB比較は線形化前のunpremultiplied 8-bit sRGB値です。色管理・モニター差・GPU scanoutは測定しません','Workerプレビューには本番と同じ48点streaming compressorを通したsource pointsを送り、SVG側には圧縮していないsource pointsを使います','実ブラウザーの負荷・温度・電源状態・バックグラウンドタブ等で結果が変わります','この結果だけで自動モード切替や端末最適値変更は行いません']};
       penPreviewParityLastResult=report;return report;
     }catch(error){
       const report={build:'v285',schemaVersion:3,ok:false,version:2,protocol:'counterbalanced-warmup-v2',createdAt:stamp,error:String(error?.message||error).slice(0,240),partialTrials:allTrials,warmups,environment:{...featureSet,runtime:runtimeEnvironment},documentMutated:false,artworkCommitted:false};
@@ -14203,7 +14269,7 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
   }
   function previewParitySelfTest(){
     const source=penPreviewWorkerSource();
-    const checks={workerSourceHasProbe:source.includes("d.type==='probe'"),isolatedCanvasOnly:true,benchmarkMethod:typeof runPenPreviewParityBenchmark==='function',counterbalancedProtocol:runPenPreviewParityBenchmark.toString().includes('counterbalanced-warmup-v2')&&runPenPreviewParityBenchmark.toString().includes('measurementOrder'),warmupProtocol:runPenPreviewParityBenchmark.toString().includes('warm-up'),nearestRankP95:(()=>{const values=[1,2,3].sort((a,b)=>a-b);return values[Math.ceil(.95*values.length)-1]===3;})(),alternatingOrderBalance:[3,5,7].every(count=>[0,1,2].every(profileIndex=>{const first=Array.from({length:count},(_,trial)=>(profileIndex+trial)%2===0).filter(Boolean).length,second=count-first;return Math.abs(first-second)<=1;})),noDocumentMutation:true};
+    const checks={workerSourceHasProbe:source.includes("d.type==='probe'"),isolatedCanvasOnly:true,benchmarkMethod:typeof runPenPreviewParityBenchmark==='function',counterbalancedProtocol:runPenPreviewParityBenchmark.toString().includes('streaming-compression-rgba-contour-counterbalanced-v4')&&runPenPreviewParityBenchmark.toString().includes('measurementOrder'),rgbaProbeTransfer:source.includes('rgba},[rgba]'),colorMetrics:runPenPreviewParityBenchmark.toString().includes('rgbMaeVisible'),contourDistanceMetrics:runPenPreviewParityBenchmark.toString().includes('contourP95DistancePx'),warmupProtocol:runPenPreviewParityBenchmark.toString().includes('warm-up'),nearestRankP95:(()=>{const values=[1,2,3].sort((a,b)=>a-b);return values[Math.ceil(.95*values.length)-1]===3;})(),alternatingOrderBalance:[3,5,7].every(count=>[0,1,2].every(profileIndex=>{const first=Array.from({length:count},(_,trial)=>(profileIndex+trial)%2===0).filter(Boolean).length,second=count-first;return Math.abs(first-second)<=1;})),noDocumentMutation:true};
     return {ok:Object.values(checks).every(Boolean),checks};
   }
   function forcePenPreviewSvgFallback(reason='compatibility fallback selected'){
@@ -14218,7 +14284,7 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
     return {ok:true,mode:'svg',reason:String(reason||'SVG fallback selected').slice(0,120),reloadToRestoreAutomaticMode:true};
   }
   window.SVGStudioPenPreviewRenderer=Object.freeze({getState:()=>{const values=penPreviewMetrics.inputToWorkerDrawLatencies.slice().sort((a,b)=>a-b);const p95=values.length?values[Math.min(values.length-1,Math.floor((values.length-1)*.95))]:0;return {supported:typeof OffscreenCanvas==='function'&&typeof Worker==='function',available:Boolean(penPreviewWorker&&penPreviewReady),failed:penPreviewFailed,forcedFallback:penPreviewForcedFallback,mode:penPreviewForcedFallback?'svg-forced':penPreviewFailed?'svg-error':penPreviewWorker&&penPreviewReady?'offscreen-worker':'svg-or-not-started',transferred:penPreviewTransferred,pendingRender:penPreviewPendingSeq>0,pendingOperationCount:penPreviewPendingOps.length,pendingAgeMs:penPreviewPendingSeq>0&&penPreviewPendingSince>0?Math.max(0,performance.now()-penPreviewPendingSince):0,visibleContent:penPreviewHasVisibleContent,qualityScale:penPreviewQualityScale,inputToWorkerDrawP95Ms:Number(p95.toFixed(2)),...penPreviewMetrics};},setQualityScale:setPenPreviewQualityScale,forceSvgFallback:forcePenPreviewSvgFallback,canChangeMode:()=>!freehandDraft&&!freehandFinalizePending,clear:clearPenPreviewRenderer,runParityBenchmark:runPenPreviewParityBenchmark,getLastParityReport:()=>penPreviewParityLastResult,paritySelfTest:previewParitySelfTest});
-  window.SVGStudioPreviewParityBenchmark=Object.freeze({version:2,run:runPenPreviewParityBenchmark,getLastResult:()=>penPreviewParityLastResult,selfTest:previewParitySelfTest});
+  window.SVGStudioPreviewParityBenchmark=Object.freeze({version:4,run:runPenPreviewParityBenchmark,getLastResult:()=>penPreviewParityLastResult,selfTest:previewParitySelfTest});
 
 
   // Quality-driven, multi-channel stroke compression. The block size bounds only
