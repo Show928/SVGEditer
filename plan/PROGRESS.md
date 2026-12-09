@@ -172,3 +172,12 @@
 2. 圧縮後の採用点数と元入力点数、alpha/RGB/輪郭指標、Worker/fallbackの同一形状を確認。
 3. 640×360／1280×720、100〜800% zoom、DPR 1／2／3の比較試験を追加。
 4. iPad実機で線幅の揺れと拡大時のベクター輪郭を確認。
+
+
+### v295.4.0 CI初回失敗の原因と修正
+
+- [x] 初回CIはGeometry Worker browser integration testで失敗。
+- [x] ログで、テスト用に抽出した同期fallbackハーネスがsmoothOutlineEdgeCommandsを取り込まず、brushOutlineData実行時にReferenceErrorとなることを確認。
+- [x] 本番Geometry WorkerとPreview Workerには同ヘルパーを含めていた。失敗箇所はアプリの実行経路ではなく、単体ブラウザ検証ハーネスの依存関数リストだった。
+- [x] tests/geometry-worker-browser.test.cjsでsmoothOutlineEdgeCommandsをbrushOutlineDataより前に抽出するよう修正。
+- [ ] 修正commitでCIを再実行し、残りのE2E・構文・圧縮・lifecycleテストを確認。

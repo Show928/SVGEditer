@@ -72,6 +72,7 @@ const helpers = [
   extractSingleLineDeclaration('let', 'penStyle'),
   extractFunction('smoothFreehandPoints'),
   extractFunction('pencilPathData'),
+  extractFunction('smoothOutlineEdgeCommands'),
   extractFunction('brushOutlineData'),
 ].join('\n');
 
