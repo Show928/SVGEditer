@@ -2,7 +2,7 @@
 
 - 作成日: 2026-12-09
 - 対象ビルド: v295.4.0
-- 状態: **v295.4.0で第一段階のコード実装済み。CI確認待ち。高解像度・実機検証は未完了。**
+- 状態: **v295.4.0第一段階実装済み。CI全工程・Pages成功。高解像度・ズーム・DPR別・iPad実機検証は未完了。**
 - 対象: ペン入力、ライブプレビュー、確定SVG、Undo/Redo、保存／再読込
 
 ## 1. 背景と解決したい問題
@@ -275,6 +275,6 @@ strokePointsの1点は、最低限次の情報を一緒に保持する。
 - [x] final SVGへcanonical compressed pointsを採用し、端点不一致時はraw fallback。
 - [x] input/render point countsとsourceをSVG metadataへ追加。
 - [x] 単体テストとE2Eに圧縮点数・source metadataの検査を追加。
-- [ ] GitHub Actionsで新commitのCI成功を確認。
+- [x] GitHub Actions CI全工程成功（run 48228057643）。
 - [ ] 640×360／1280×720、倍率100〜800%、DPR 1〜3で再計測。
 - [ ] iPad Safari・Apple Pencilで実線幅と拡大輪郭を確認。

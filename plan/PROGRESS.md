@@ -203,3 +203,59 @@
 - [x] Worker lifecycle harnessが本番Worker source作成時にsmoothOutlineEdgeCommandsを参照できず失敗することを確認。production fallbackの関数不足ではなく、独立VMでhelperをロードしていないテスト依存漏れ。
 - [x] tests/geometry-worker-lifecycle.test.cjsへ本番のsmoothOutlineEdgeCommands定義を抽出し、Worker factoryが参照できるよう追加。
 - [ ] 修正後CIでWorker lifecycle全assertionと全体成功を再確認。
+
+## 2026-12-09 — v295.4.0 最終CI・Pages成功と保存版確定
+
+### 検証結果
+
+- [x] Geometry Worker cross-browser integration: Chromium／WebKit合計14 scenarios成功。
+- [x] 実アプリfreehand UI E2E: 18 scenarios成功。Worker fallback／再生成、save-wait、project switch、pointercancel／lostpointercapture、Undo／Redo、対称、消しゴム、診断を含む。
+- [x] inline JavaScript 41ブロックの構文検査成功。
+- [x] preview-decimator 30 checks成功。
+- [x] Production Geometry Worker lifecycle 55 assertions／8 scenarios成功。
+- [x] GitHub Pages build/deployment成功。
+
+### 点数・品質fixtureの計測
+
+| Fixture／指標 | 結果 |
+|---|---:|
+| 直線 | 9,000 → 2 points |
+| 曲線 | 121 → 41 points |
+| 曲線最大誤差 | 0.1252 CSS px |
+| 高詳細入力 | 3,000 → 3,000 points（重要点を保持） |
+| 逐次ストリーミング入力 | 9,000 → 189 points |
+| Chromium最小alpha-mask IoU P50 | 0.95 |
+| Chromium最大alpha-mask mismatch P95 | 0.27% |
+| Chromium最大visible RGB MAE P95 | 0.80 |
+| Chromium最大RGB pixel mismatch P95 | 7.71% |
+| Chromium最大contour mean distance P95 | 0.21 px |
+| Chromium最大contour P95 distance | 1 px |
+| Chromium最大contour distance | 3 px |
+| プレビュー点数削減率中央値（fixture） | 59.82% |
+
+WebKitの同じ320×180 fixtureでは、最小IoU P50 0.88、最大alpha mismatch P95 1.01%、visible RGB MAE P95 2.75、RGB pixel mismatch P95 74.87%、contour mean P95 0.94 px、contour P95 1 px、最大contour distance 4 px。設定済み品質ゲートを通過。
+
+UIの短い描画試験では13 input samples／13 render pointsで、点数は削減されなかった。これは形状・属性を保つため必要な点が残された結果で、全ストロークが同じ削減率になるわけではない。
+
+### CI失敗と修正の履歴
+
+- 初回: geometry worker browser harnessにsmoothOutlineEdgeCommands依存がなくReferenceError。テストhelper抽出を修正。
+- 2回目: v295.3.2のtitle／build ID regexが残っていた。テスト・workflow step名をv295.4.0へ更新。
+- 3回目: Worker lifecycle独立VMへ本番outline helperをロードしていなかった。harness dependenciesを修正。
+- 最終コミット `8f25b1d` で全工程成功。
+
+### 参照
+
+- CI: https://github.com/Show928/SVGEditer/actions/runs/48228057643
+- Pages: https://github.com/Show928/SVGEditer/actions/runs/48228056310
+- 最終コードコミット: https://github.com/Show928/SVGEditer/commit/8f25b1d07e32a180fd357144e701661023691947
+
+### 未検証範囲
+
+- 320×180合成fixtureのみ。640×360／1280×720、100〜800% zoom、DPR 1〜3は未測定。
+- error／messageerror／freeze／resumeはテストdispatch。ブラウザが自然発火したイベントではない。
+- WebKitはiPad相当viewport・touch設定。物理iPad Safari／Apple Pencilではない。
+- pressure smoothingの単体回帰は通過したが、実センサー値と実線幅揺れは実機未測定。
+- 高解像度・ズーム再描画の追加実装・測定、iPad実機検証は継続課題。
+
+この時点の固定版は `versions/v295.4.0/` に保存する。

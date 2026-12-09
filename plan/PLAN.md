@@ -2,7 +2,7 @@
 
 - 最終更新: 2026-12-09
 - 対象リポジトリ: `Show928/SVGEditer`
-- 現行ビルド: `v295.3.2`
+- 現行ビルド: `v295.4.0`
 - 正本: リポジトリ直下の `index.html`
 - バージョン保存先: `versions/vX.Y.Z/`
 - 運用: `main` へ直接反映。機能開発ブランチは作成しない。
@@ -11,14 +11,15 @@
 
 ## 1. 現在地
 
-v295.3.2 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPoints分離、v295.3.1のfreehand終了・キャンセル統一を維持し、Worker診断のpending要求settlementを一元化したパッチ版。確定SVGは圧縮前の採用入力点 `rawPoints` から生成する。
+v295.4.0 は、品質基準型の多チャンネル圧縮に時間依存pressure smoothingと可変幅輪郭の二次曲線化を加え、プレビュー末尾と最終flushの点列を一致させた。確定SVGも圧縮後の共通点列を使用し、入力点数・描画点数・点列sourceを記録する。CI全工程とPages公開は成功済み。高解像度・ズーム倍率・DPR別・iPad実機検証は未完了。
 
 | 領域 | 現在の実装状況 | 残作業 |
 |---|---|---|
 | 入力サンプル | coalesced sample と PointerEvent終端サンプルを収集 | iPad実機で cancel / lost-capture / touch干渉を確認 |
 | プレビュー | OffscreenCanvas Worker とSVG fallbackを用意 | iPad実機で遅延・長時間負荷を測定 |
-| 品質圧縮 | 多チャンネル誤差、48点逐次窓、固定点数上限なし。10プリセット×7 fixture×3試行／browserのRGBA・alpha-mask・対称Chamfer比較をCI化し、品質閾値をChromium／WebKitで通過 | 高解像度・DPR違い、実入力密度・長時間負荷、実機表示の比較 |\n| ペン補正・線幅・ズーム | v295.3.2の現行挙動を維持。共通点列での補正・間引き・プレビュー／確定線共有を設計案として文書化 | データフロー調査、線幅揺れ・ズーム画質の原因切り分け、共通strokePoints方式の比較実装 |
-| 最終SVG | 圧縮前の採用入力点から生成。10プリセット×3 fixtureでpreview／fallback／Worker path一致。圧縮previewとrawPoints SVGのRGBA・alpha・輪郭差を全画素比較し、対称描画・消しゴム分割・Undo／RedoをUI E2Eで確認 | 保存データの再読込後の輪郭比較と実機視覚比較 |
+| 品質圧縮 | 多チャンネル誤差、48点逐次窓、固定点数上限なし。10プリセット×7 fixture×3試行／browserのRGBA・alpha-mask・対称Chamfer比較をCI化し、品質閾値をChromium／WebKitで通過 | 高解像度・DPR違い、ズーム100〜800%、実入力密度・長時間負荷、実機表示の比較 |
+| ペン補正・線幅・ズーム | v295.4.0で時間依存pressure smoothing、可変幅輪郭の二次曲線化、プレビュー末尾と最終flushの共通圧縮、確定SVGへの共通点列採用を実装。CI成功 | 640×360／1280×720、倍率100〜800%、DPR 1〜3での測定、一定筆圧と筆圧ピークの実測、iPad実機比較 |
+| 最終SVG | 圧縮後の共通点列から生成。元入力点数・描画点数・sourceを属性記録。端点不一致時はraw inputへfallback。Chromium／WebKit path parity、Undo／Redo、対称、消しゴム分割をUI E2Eで確認 | 長い実入力・保存／再読込後の形状と線幅、既存プロジェクト互換性の追加確認 |
 | Worker確定処理 | 本番Geometry Workerのerror / messageerror / timeout / lifecycle fallbackを実装。Chromium／WebKitの実Worker試験と実アプリUI E2EをCI追加 | 自然発火イベント・実iPad Safariを確認 |
 | キャンセル | 状態遷移と共通cleanupを実装、CI回帰テスト成功 | iPad実機でPointer Capture・cancel順序を確認 |
 | 診断 | opt-in Profilerと座標を含めないペンログを実装 | iPadで採取し実測値を記録 |
@@ -28,8 +29,8 @@ v295.3.2 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 
 1. 入力間隔の判定は圧縮後の最後の保持点ではなく、最後に採用した入力点を基準にする。
 2. 採用入力点は `rawPoints` に保持する。採用しなかった全ハードウェアサンプルまで無条件に保存する意味ではない。
-3. 現行の品質圧縮器はライブプレビュー専用とする。共通strokePoints方式の比較・品質ゲート合格前に、圧縮点列を最終SVGやUndo/Redoの確定データへ流用しない。
-4. 現行の最終パスは `rawPoints` から `symmetryPointSets()`、geometry Worker、または同じ入力を使うmain-thread fallbackへ渡して生成する。将来の移行時は、元の採用入力点を別保持したうえで、補正・多チャンネル間引き後の共通 `strokePoints` をプレビューと確定線へ渡す設計を比較・検証する。
+3. v295.4.0以降は、プレビューと確定SVGに同じflush済み圧縮点列を使用する。共通圧縮が例外・端点不一致等で安全確認できない場合は、保持している `rawPoints` へfallbackする。
+4. `rawPoints` は採用入力の基準データとしてストローク処理中に保持し、確定SVGのgeometryは共通圧縮点列から `symmetryPointSets()`、geometry Worker、または同じ点列を使うmain-thread fallbackへ渡して生成する。SVGには入力点数・描画点数・sourceを記録し、全raw配列は重複保存しない。
 5. Worker停止・非対応・異常時も、採用入力点を失わずに同期fallbackへ移行する。
 6. 筆圧・速度・傾き・twist・接線圧の入力値や既存のブラシ形状ロジックを、性能目的だけで無断簡略化しない。
 7. バージョンの保存スナップショットは作成後に上書きしない。修正はルートの `index.html` に反映し、次版フォルダへ保存する。
@@ -96,7 +97,7 @@ v295.3.2 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 
 ### P1 — ペン補正・線幅安定化・ズーム品質
 
-**状態: v295.4.0で第一段階を実装。CI結果・高解像度・実機検証は未完了**
+**状態: v295.4.0第一段階実装・CI全工程成功・Pages公開成功。高解像度／倍率／DPR・実機検証は未完了**
 
 
 **v295.4.0 第一段階のコード変更**
@@ -107,8 +108,15 @@ v295.3.2 は、v295.3の品質基準型プレビュー圧縮と最終SVGのrawPo
 - [x] プレビュー中の未確定末尾ブロックも確定時と同じ圧縮関数で簡略化。
 - [x] finalizationでは圧縮器をflushし、端点一致を確認してから共通点列を確定SVGへ使用。安全条件に合わない場合は入力点へfallback。
 - [x] SVG metadataに入力点数・描画点数・点列sourceを記録。raw sample全配列はSVGへ複製しない。
-- [ ] CI・Chromium／WebKit UI E2Eの結果確認。高解像度・倍率・DPRの追加計測は未実施。
+- [x] CI全工程成功：Chromium／WebKit Geometry Worker統合14 scenarios、freehand UI E2E 18 scenarios、inline JS 41ブロック、圧縮30 checks、Worker lifecycle 55 assertions／8 scenarios。Pages build/deployも成功。
+- [ ] 640×360／1280×720、倍率100〜800%、DPR 1〜3の追加計測。iPad Safari／Apple Pencilの実機検証。
 
+
+**確認済みの第一段階結果**
+
+- 圧縮単体テスト: 直線9,000点→2点、曲線121点→41点（最大誤差0.1252 CSS px）、高詳細fixture 3,000点→3,000点保持、逐次入力9,000点→189点。
+- 実アプリE2E: Chromium／WebKitで確定strokeに `quality-compressed` sourceと点数metadataを確認。短い描画試験では13入力点／13描画点で、品質条件を満たす点は保持される。
+- 10プリセットの320×180合成比較はChromium／WebKitの品質ゲートを通過。高解像度・倍率・DPR・実機の品質証明ではない。
 
 **解決したい問題**
 
