@@ -11,14 +11,14 @@
 
 ## 1. 現在地
 
-v295.4.0 は、品質基準型の多チャンネル圧縮に時間依存pressure smoothingと可変幅輪郭の二次曲線化を加え、プレビュー末尾と最終flushの点列を一致させた。確定SVGも圧縮後の共通点列を使用し、入力点数・描画点数・点列sourceを記録する。CI全工程とPages公開は成功済み。高解像度・ズーム倍率・DPR別・iPad実機検証は未完了。
+v295.4.0 は、品質基準型の多チャンネル圧縮に時間依存pressure smoothingと可変幅輪郭の二次曲線化を加え、プレビュー末尾と最終flushの点列を一致させた。確定SVGも圧縮後の共通点列を使用し、入力点数・描画点数・点列sourceを記録する。CI全工程とPages公開は成功済み。2026-12-09の実入力ペンログ（pen 38 stroke／18,658 samples、coalesced比率76.12%）を分析したが、per-sample pressure／線幅時系列とズーム情報がないため、線幅揺れ・画質低下の原因は未確定。高解像度・ズーム倍率・DPR別・iPad実機検証は未完了。
 
 | 領域 | 現在の実装状況 | 残作業 |
 |---|---|---|
 | 入力サンプル | coalesced sample と PointerEvent終端サンプルを収集 | iPad実機で cancel / lost-capture / touch干渉を確認 |
 | プレビュー | OffscreenCanvas Worker とSVG fallbackを用意 | iPad実機で遅延・長時間負荷を測定 |
 | 品質圧縮 | 多チャンネル誤差、48点逐次窓、固定点数上限なし。10プリセット×7 fixture×3試行／browserのRGBA・alpha-mask・対称Chamfer比較をCI化し、品質閾値をChromium／WebKitで通過 | 高解像度・DPR違い、ズーム100〜800%、実入力密度・長時間負荷、実機表示の比較 |
-| ペン補正・線幅・ズーム | v295.4.0で時間依存pressure smoothing、可変幅輪郭の二次曲線化、プレビュー末尾と最終flushの共通圧縮、確定SVGへの共通点列採用を実装。CI成功 | 640×360／1280×720、倍率100〜800%、DPR 1〜3での測定、一定筆圧と筆圧ピークの実測、iPad実機比較 |
+| ペン補正・線幅・ズーム | v295.4.0で時間依存pressure smoothing、可変幅輪郭の二次曲線化、プレビュー末尾と最終flushの共通圧縮、確定SVGへの共通点列採用を実装。CI／Pages成功。実入力ログを集計済み | sampleRate等の計測定義、per-sample pressure／線幅profile、640×360／1280×720、倍率100〜800%、DPR 1〜3、iPad実機比較 |
 | 最終SVG | 圧縮後の共通点列から生成。元入力点数・描画点数・sourceを属性記録。端点不一致時はraw inputへfallback。Chromium／WebKit path parity、Undo／Redo、対称、消しゴム分割をUI E2Eで確認 | 長い実入力・保存／再読込後の形状と線幅、既存プロジェクト互換性の追加確認 |
 | Worker確定処理 | 本番Geometry Workerのerror / messageerror / timeout / lifecycle fallbackを実装。Chromium／WebKitの実Worker試験と実アプリUI E2EをCI追加 | 自然発火イベント・実iPad Safariを確認 |
 | キャンセル | 状態遷移と共通cleanupを実装、CI回帰テスト成功 | iPad実機でPointer Capture・cancel順序を確認 |
@@ -97,7 +97,24 @@ v295.4.0 は、品質基準型の多チャンネル圧縮に時間依存pressure
 
 ### P1 — ペン補正・線幅安定化・ズーム品質
 
-**状態: v295.4.0第一段階実装・CI全工程成功・Pages公開成功。高解像度／倍率／DPR・実機検証は未完了**
+**状態: v295.4.0第一段階実装・CI全工程成功・Pages公開成功。実入力ログ分析済み。計測定義の確認、線幅時系列、高解像度／倍率／DPR・実機検証は未完了**
+
+**2026-12-09 実入力ログから確認したこと**
+
+- 124 strokes（pen 38、touch 86）、droppedEntries 0。penは38件すべてterminal=up、touchは74 up／12 cancel。
+- penは18,658 samples／4,456 Pointer events。coalesced samplesは14,202点で、sampleCountの76.12%。penのsampleRate中央値（ログ記録値）は511.265/s、sampleCount中央値は85点／stroke。
+- pen pressureは18,658 samples中18,586がnon-zero（99.61%）。tiltは38件すべてobserved。twistは全件no-nonzero-signal。
+- 長い3ストローク（92／81／85）がpen sampleCountの約60.7%を占める。
+- touchの12 cancelはすべてtouch入力。pen cancelは0件。touch時間区間の重なり28組はpointerId非記録のため同時操作とは断定しない。
+- ログにruntime entry、per-sample timestamp／pressure系列、座標、パス、SVG、zoom、DPR、Canvas寸法はない。線幅の原因・ズーム画質の原因・機種を特定する材料は不足。
+
+**計測上の注意**
+
+- 最長stroke 92のsampleRateは480.58/s、interSampleGapMs.meanは4.17ms・count 4,440。sampleCount 5,062とgap countが一致しない。定義・対象母集団をコードで確認するまで、これらを物理デバイスのサンプリングHzとして扱わない。
+- このログは入力取得の診断であり、線幅の安定性やズーム品質の合格試験ではない。
+- 詳細集計・制約・次の診断設計は [PEN-QUALITY-PLAN.md](PEN-QUALITY-PLAN.md) と [PROGRESS.md](PROGRESS.md) に記録した。
+
+
 
 
 **v295.4.0 第一段階のコード変更**
@@ -232,14 +249,16 @@ v295.4.0 は、品質基準型の多チャンネル圧縮に時間依存pressure
 
 ## 6. 次の作業順
 
-1. P0のiPad実機検証を行い、Pointer Capture・cancel順序・キャンセル後の再描画を確認する。
-2. P1のペン品質改善について、まずデータフローと線幅揺れ／ズーム画質の原因を特定し、新旧点列の比較fixtureを作る。
-3. 共通strokePoints方式を比較実装し、一定筆圧の線幅安定性と筆圧変化の保持を計測する。品質ゲート通過までは現行rawPoints確定経路を維持する。
-4. 実スタイラス入力と、自然発火するWorker異常イベント・タブfreeze／resumeの統合挙動を確認する。
-5. P2の高解像度・deviceScaleFactor・倍率違いへ比較範囲を広げ、保存／再読込・対称描画・消しゴム後の確定輪郭比較を追加する。
-6. 1秒・5秒・15秒の実時間入力と高密度入力で点欠落・メモリ増加を確認し、iPad実機で長時間描画・保存復元・Undo/Redoを確認する。
-7. 結果をこの計画と該当バージョンの `VALIDATION.md` に記録する。
-8. 次の機能版へ進む前に未完了の実機検証を明示し、合格した版だけを保存する。
+1. **診断計測の定義確認:** sampleRate、interSampleGapMs、eventCount、sampleCount、coalescedSampleCountの算出箇所・対象サンプル母集団をコードで確認し、診断仕様に明記する。今回のログではsampleRateとgap統計のカウント対象が一致していないため、定義を確認するまで物理サンプリングHzと解釈しない。
+2. **線幅の時系列計測:** 座標・パス・SVG本文・デバイス識別子を既定では記録せず、同一fixtureに対するraw／corrected／compressedの点数、pressure profile、実効線幅profile、プレビュー反映遅延を比較できる診断を追加する。
+3. **補正・間引きの品質比較:** 一定筆圧、緩やかな筆圧変化、短い筆圧ピーク、低速／高速、微振動を分け、線幅変動量・ピーク保持・追従遅延・形状誤差・削減率を測る。座標と幅チャンネルは点単位で一体評価する。
+4. **ズーム原因の切り分け:** 同じストロークをCanvas backing store、DPR、viewport transform、ラスタcache、確定SVGの各経路で比較し、原因を特定してから修正する。
+5. **高解像度回帰:** 640×360／1280×720、zoom 100／200／400／800%、DPR 1／2／3でRGBA・alpha・輪郭・線幅を比較する。320×180のCI合格を高解像度合格の代用にしない。
+6. **P0 iPad実機検証:** iPad Safari + Apple Pencilで通常描画、pointercancel／lostpointercapture／blur／画面非表示、タッチ干渉、キャンセル後の再描画、線幅安定性、ズーム輪郭を記録する。今回のpen pointerログだけでは機種・OSを確認できないため、実機検証完了とは扱わない。
+7. **Worker自然イベント・保存回帰:** ブラウザ自然発火のWorker error／messageerror、実際のfreeze／resumeを確認し、保存／再読込、Undo／Redo、対称描画、消しゴム分割後の形状・線幅を比較する。
+8. 各作業の開始時にPLANの該当項目と着手状態を更新し、完了時にPROGRESSへ変更・検証・制約・コミット・CI／Pages結果を追記する。PLANの次作業とチェック状態も同じ作業回で整合させる。
+9. 次の機能版へ進む前に未完了の実機検証を明示し、合格した版だけをversionsへ保存する。
+
 
 ## 7. バージョン資料
 
