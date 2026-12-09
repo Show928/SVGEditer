@@ -15,23 +15,26 @@ SVG Studio の計画書は、このフォルダを唯一の入口として管理
 - 公開・編集対象: リポジトリルートの `index.html`
 - 作業ブランチ: `main`（直接反映）
 - 現在の最優先: **P0 iPad実機でのキャンセル／Pointer Capture検証**
-- 次点: P1 ペン補正・線幅・ズーム品質の640×360／1280×720・100〜800%・DPR 1〜3の比較、P0 iPad実機検証、Worker自然発火イベントの確認
+- 次点: 実入力ログの計測定義確認、pressure／実効線幅時系列の比較診断、高解像度・ズーム・DPR別の品質比較
 
 ## 次の作業（着手順）
 
-1. iPad Safari + Apple Pencilでpointercancel、lostpointercapture、blur、画面非表示の自然な発生順序を記録する。
-2. 実機でキャンセル後の再描画、preview／Profiler／FramePriorityの残留有無とタッチ干渉を確認する。
-3. v295.4.0の共通点列方式について640×360／1280×720、100〜800%、DPR 1〜3で比較し、線幅・輪郭・プレビュー／確定の差を計測する。
-4. iPad Safari／Apple Pencilで線幅安定性、Pointer Capture、ズーム時の輪郭品質を実測する。
-5. 本番Geometry Workerの自然発火error／messageerrorとタブfreeze／resumeを確認する。
-6. 保存／再読込、Undo／Redo、対称描画、消しゴム分割後の高倍率輪郭を比較する。
-7. 各作業後に [実装進捗ログ](PROGRESS.md) へ変更・検証・残課題を追記し、[現行計画](PLAN.md) を更新する。
+1. 実入力ログに記録されたsampleRate／interSampleGapMs／sampleCount等の算出定義と対象母集団をコードで確認する。
+2. 同一fixtureに対するraw／corrected／compressedの点数、pressure／実効線幅profile、プレビュー反映遅延を比較する診断を追加する。座標・パス・SVG本文・デバイス識別子は既定で記録しない。
+3. 一定筆圧・筆圧変化・ピーク・微振動のfixtureで、線幅安定性とピーク保持を評価する。
+4. 640×360／1280×720、zoom 100／200／400／800%、DPR 1／2／3でCanvas／SVG／cache経路の品質を比較する。
+5. iPad Safari + Apple PencilでPointer Capture、cancel／lost-capture、タッチ干渉、線幅安定性、ズーム時の輪郭を実測する。
+6. 本番Geometry Workerの自然発火error／messageerror、実際のfreeze／resume、保存／再読込後の形状を確認する。
+7. 各作業の開始時・完了時にPLANとPROGRESSを更新し、変更内容・検証結果・未解決事項を残す。
 
-> Chromiumではpointercancel／lostpointercaptureの合成UI E2Eを通過済み。実機のApple Pencilイベント順序・iPad Safari動作を検証したという意味ではありません。
+> 今回の実入力ログではpen 38 strokes／18,658 samples、その76.12%がcoalesced samples。これは入力取得の記録であり、線幅の安定性・ズーム品質・iPad機種を証明する結果ではありません。
 
 ## 迷ったときのルール
 
-- 現在のタスク・チェック状態は `plan/PLAN.md` だけを更新する。
+- 現在のタスク・優先順位・チェック状態は `plan/PLAN.md` を唯一の正本として更新する。
+- **開発作業では毎回MDを更新する。** 着手時はPLANの対象タスクと状態を確認し、必要なら着手中へ更新する。作業終了時は必ずPROGRESSへ変更・検証・未解決事項を追記し、PLANのチェック状態・次の作業順も同期する。
+- コミットSHA、CI、Pagesの結果は実際に確認できたものだけ記録する。実機未確認・合成イベント・合成fixtureは明確に区別し、成功したように書かない。
+- 実装コードを変更した場合も、文書変更を同じ作業回で `main` に直接反映する。ブランチやPRを新設しない。
 - `plan/old/` は履歴専用。チェック状態を現行進捗として再利用しない。
 - バージョン固有の実装・検証記録は `versions/vX.Y.Z/` に保存する。
 - 公開するアプリはルートの `index.html`。計画フォルダをPagesの公開元に変更しない。
