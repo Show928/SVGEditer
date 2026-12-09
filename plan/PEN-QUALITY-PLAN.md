@@ -2,7 +2,7 @@
 
 - 作成日: 2026-12-09
 - 対象ビルド: v295.4.0
-- 状態: **v295.4.0第一段階実装済み。CI全工程・Pages成功。高解像度・ズーム・DPR別・iPad実機検証は未完了。**
+- 状態: **v295.4.0第一段階実装済み。CI全工程・Pages成功。実入力ペンログの集計分析済み。計測定義の確認、線幅時系列、倍率別・高解像度・DPR別・iPad実機検証は未完了。**
 - 対象: ペン入力、ライブプレビュー、確定SVG、Undo/Redo、保存／再読込
 
 ## 1. 背景と解決したい問題
@@ -246,16 +246,89 @@ strokePointsの1点は、最低限次の情報を一緒に保持する。
 
 ## 11. 既存設計との整合・注意点
 
-現行v295.3.2では、品質圧縮はライブプレビュー専用であり、最終SVGは圧縮前の採用入力点rawPointsから生成する。これは確定形状の入力情報を失わないための現行ルールである。
+v295.3.2時点では、品質圧縮はライブプレビュー専用で、最終SVGは圧縮前の採用入力点rawPointsから生成していた。これは当時の確定形状情報を失わないためのルールである。
 
-今回の案は、将来的にこのルールを見直し、元入力を保持したうえで、補正・多チャンネル間引き後のstrokePointsをプレビューと確定線の共通入力にする提案である。**Phase 0〜1の比較と品質ゲートが完了するまでは、既存のrawPoints確定経路を変更しない。**
+v295.4.0ではこの経路を一段進め、rawPointsを操作中の基準データとして保持したうえで、compressorをflushした共通点列をプレビュー末尾と最終SVG生成に使用する。始点・終点の整合性を確認できない場合はrawPointsへfallbackする。SVGには入力点数・描画点数・点列sourceを記録し、全raw配列は重複保存しない。
 
-また、現行320×180のCI品質値や約56.15%のプレビュー点数削減率は、今回の共通点列方式の合格実績ではない。アルゴリズムと入力fixtureが異なるため、新方式のベースラインは改めて測定する。
+したがって、現在の実装ルールは「rawPointsを保持しながら、品質条件を満たしたflush済み圧縮点列で確定する」である。v295.3.2のrawPoints直接確定ルールを現行仕様として参照しないこと。新たな共通strokePointsモデルや追加圧縮を導入する際は、新旧点列比較、端点保護、線幅・ブラシ属性の品質ゲート、Worker／同期fallback一致、保存互換性を確認して段階導入する。
 
-## 12. 作業チェックリスト
+v295.4.0のCI fixtureにおける点数削減率や320×180品質値は、今回の実入力ペンログの線幅品質を証明するものではない。実入力ログには座標・パス・SVG本文・デバイス識別子・per-sample pressure系列が含まれないため、線幅揺れやズーム劣化の直接原因は別途計測する。
 
-- [ ] 入力から確定SVGまでのデータフローをコード上で特定する。
-- [ ] 線幅の細かな変動を再現するfixtureと実入力ベースラインを作る。
+## 12. 2026-12-09 実入力ペンログ分析
+
+### ログの概要
+
+| 項目 | 値 |
+|---|---:|
+| Schema / version | svgstudio-pen-log v2 |
+| Build | v295.4.0 |
+| Entry数 | 125（session 1＋stroke 124） |
+| droppedEntries | 0 |
+| 最終strokeのelapsedMs | 140,588ms |
+| Penストローク | 38 |
+| Touchストローク | 86 |
+
+ログのprivacy設定ではcoordinates、paths、svgContent、projectNames、fileNames、pointerIds、deviceIdentifiersが無効。記録にはsessionとstroke以外のruntime entryがない。
+
+### 入力別集計
+
+| 指標 | pen | touch |
+|---|---:|---:|
+| Stroke数 | 38 | 86 |
+| terminal up | 38 | 74 |
+| terminal cancel | 0 | 12 |
+| eventCount合計 | 4,456 | 1,469 |
+| sampleCount合計 | 18,658 | 2,428 |
+| coalescedSampleCount | 14,202 | 959 |
+| coalesced比率 | 76.12% | 39.50% |
+| sampleRate中央値（ログ値） | 511.265/s | 91.96/s |
+| sampleCount中央値／stroke | 85 | 17 |
+| duration中央値 | 150.5ms | 233.5ms |
+
+### Penの属性
+
+- pressureは18,658サンプル中18,586サンプルが非ゼロ（99.61%）。strokeごとのpressure.maxの最大値は1.0、strokeごとのpressure.mean中央値は0.117。
+- tiltは38 strokeすべてでobserved。
+- twistは38 strokeすべてでno-nonzero-signal。今回の記録で非ゼロ値が観測されなかったという意味であり、デバイス非対応の証拠ではない。
+- penのterminal cancelは0件。touchのcancelは12／86件（13.95%）で、すべてtouch入力。
+- touchのストローク時間区間が重なる組は28組。pointerIdが記録されていないため、同時ポインターの実体や操作意図は確定できない。
+
+### 長時間・高密度ストローク
+
+| Stroke | Duration | Samples | Events | Log sampleRate |
+|---|---:|---:|---:|---:|
+| 92 | 10,533ms | 5,062 | 1,244 | 480.58/s |
+| 81 | 8,034ms | 3,734 | 927 | 464.77/s |
+| 85 | 5,291ms | 2,528 | 631 | 477.79/s |
+
+上位3本のsampleCount合計は11,324で、pen全18,658サンプルの約60.7%。長時間fixtureでは短い線だけでなく、このような高密度ストロークを含める。
+
+### 解釈と計測上の制約
+
+1. pen入力点は十分に多く、sampleCountの76.12%がcoalesced samples。描画経路が通常イベントだけでなくcoalesced samplesを統合しているか、実際の採用点数と比較する。
+2. pressureはほぼすべて非ゼロだが、ログはstroke単位の集計値のみ。時系列がないため、細かな線幅変動の原因が入力ノイズ、平滑化、pressure-to-width変換、輪郭生成のどこにあるかは判断できない。
+3. 最長stroke 92ではsampleRate 480.58/s、interSampleGapMs.mean 4.17ms・count 4,440。sampleRateはsampleCount／duration秒で再計算できる一方、gap countはsampleCount−1と一致しない。全サンプルのtimestampがないため、対象母集団と算出方法をコードで確認する。いずれの値も、確認前に物理デバイスのサンプリングHzと断定しない。
+4. runtime entryがないため、Profiler、frame time、Worker処理時間、メモリ、preview遅延は評価できない。
+5. zoom、DPR、Canvas backing-store寸法、最終SVG輪郭、座標・パスがないため、ズーム時の画質低下原因は特定できない。
+6. deviceIdentifiersが無効のため、pointerType=penは確認できるが、Apple PencilやiPadの機種・OSをこのログ単独で証明できない。
+
+### このログから導く次の作業
+
+- sampleRate／interSampleGapMs／eventCount／sampleCount／coalescedSampleCountの算出箇所と対象母集団を確認し、定義を文書化する。
+- 同一fixtureでraw／corrected／compressedの点数、pressure profile、実効線幅profile、プレビュー反映遅延を比較する。
+- 一定筆圧と意図的な筆圧変化を分離したfixtureで、線幅変動量・ピーク保持・追従遅延を計測する。
+- 640×360／1280×720、zoom 100／200／400／800%、DPR 1／2／3でCanvas／SVG／cache経路を切り分ける。
+- 実入力ログは診断の補助資料として扱い、機種・OS・ブラウザが別途確認できない場合はiPad／Apple Pencil実機検証完了とはしない。
+
+今回のログ分析は入力経路の観測であり、描画品質の合格判定ではない。
+
+## 13. 作業チェックリスト
+
+- [x] 入力から確定SVGまでのデータフローをコード上で特定し、v295.4.0でpreview点列と確定点列をflush済み共通圧縮点列へ統一した。
+- [ ] 線幅の細かな変動を再現するfixtureと、per-sample pressure／実効線幅の実入力ベースラインを作る。
+- [x] 2026-12-09実入力ログのstroke数・sample数・coalesced比率・pressure／tilt要約を集計し、制約と未確認事項を記録する。
+- [ ] sampleRateとinterSampleGapMsの算出式・対象サンプル母集団をコードで確認し、診断仕様へ明記する。
+- [ ] 座標・パスを既定では保存せずに、pressure／実効線幅時系列・点数・処理時間を比較できる診断を追加する。
 - [ ] ズーム時の画質低下箇所をCanvas／SVG／キャッシュに分けて特定する。
 - [ ] inputSamples／correctedSamples／strokePointsのデータモデルを設計する。
 - [ ] 座標・線幅・ブラシ属性を共通判定で間引く純粋関数を実装する。
