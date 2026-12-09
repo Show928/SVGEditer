@@ -64,6 +64,10 @@ function extractFunction(name) {
   return html.slice(start, bodyEnd);
 }
 
+const productionHelpers = [
+  'smoothOutlineEdgeCommands',
+].map(extractFunction).join('\n');
+
 const productionFunctions = [
   'penGeometryRetryDelay',
   'penGeometryWorkerAllowed',
@@ -165,6 +169,7 @@ function createHarness(options = {}) {
     "const penGeometryLifecycle={paused:document.visibilityState==='hidden',suspended:false,lastEvent:'startup',resumeCount:0};",
     "let penGeometryFailureStreak=0,penGeometryRetryAt=0,penGeometryGeneration=0;",
     "const penGeometryStats={jobs:0,workerJobs:0,fallbackJobs:0,workerErrors:0,lastWorkerMs:0,lastError:'',lastLifecycleReason:'',workerRestarts:0,hiddenFallbackJobs:0,lifecyclePauses:0,lateMessages:0};",
+    productionHelpers,
     productionFunctions,
     "function snapshot(){return {worker:penGeometryWorker,failed:penGeometryWorkerFailed,pending:penGeometryPending.size,failureStreak:penGeometryFailureStreak,retryAt:penGeometryRetryAt,generation:penGeometryGeneration,stats:{...penGeometryStats},pendingIds:[...penGeometryPending.keys()]};}",
     "function setLifecycle(paused,suspended){penGeometryLifecycle.paused=paused;penGeometryLifecycle.suspended=suspended;}",

@@ -192,3 +192,14 @@
 - [x] 正規表現をv295.4.0・Width-Stable Vector Penへ更新。
 - [x] CI step表示名もv295.4へ更新。
 - [ ] 修正後CIで圧縮回帰・Worker lifecycleを含む全工程を確認。
+
+
+### v295.4.0 CI三回目の結果とWorker lifecycleハーネス修正
+
+- [x] Geometry Worker browser integration: 成功。
+- [x] editor freehand Worker UI E2E: 成功。
+- [x] 41 inline JavaScript blocksの構文検査: 成功。
+- [x] preview-decimator: 30 checks成功。9,000点の直線は2点、121点の曲線は41点、3,000点の高詳細入力は3,000点保持、9,000点の逐次入力は189点。曲線最大誤差は0.1252 CSS px。
+- [x] Worker lifecycle harnessが本番Worker source作成時にsmoothOutlineEdgeCommandsを参照できず失敗することを確認。production fallbackの関数不足ではなく、独立VMでhelperをロードしていないテスト依存漏れ。
+- [x] tests/geometry-worker-lifecycle.test.cjsへ本番のsmoothOutlineEdgeCommands定義を抽出し、Worker factoryが参照できるよう追加。
+- [ ] 修正後CIでWorker lifecycle全assertionと全体成功を再確認。
