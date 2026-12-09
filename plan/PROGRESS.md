@@ -181,3 +181,14 @@
 - [x] 本番Geometry WorkerとPreview Workerには同ヘルパーを含めていた。失敗箇所はアプリの実行経路ではなく、単体ブラウザ検証ハーネスの依存関数リストだった。
 - [x] tests/geometry-worker-browser.test.cjsでsmoothOutlineEdgeCommandsをbrushOutlineDataより前に抽出するよう修正。
 - [ ] 修正commitでCIを再実行し、残りのE2E・構文・圧縮・lifecycleテストを確認。
+
+
+### v295.4.0 CI二回目の結果とテスト版数の修正
+
+- [x] Geometry Worker browser integration test: 成功。
+- [x] editor freehand UI E2E: 成功。
+- [x] inline JavaScript syntax: 成功。
+- [x] 圧縮回帰テストの失敗原因を特定。test file内のtitle／meta／body／BUILD／TITLE検査の正規表現がv295.3.2のまま残っていた。
+- [x] 正規表現をv295.4.0・Width-Stable Vector Penへ更新。
+- [x] CI step表示名もv295.4へ更新。
+- [ ] 修正後CIで圧縮回帰・Worker lifecycleを含む全工程を確認。
