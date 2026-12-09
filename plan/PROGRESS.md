@@ -259,3 +259,64 @@ UIの短い描画試験では13 input samples／13 render pointsで、点数は�
 - 高解像度・ズーム再描画の追加実装・測定、iPad実機検証は継続課題。
 
 この時点の固定版は `versions/v295.4.0/` に保存する。
+
+## 2026-12-09 — v295.4.0 実入力ペンログ分析
+
+### 対象ログ
+
+- schema: svgstudio-pen-log v2
+- build: v295.4.0
+- sessionStartedAt: 2026-12-09T08:17:52.075Z
+- createdAt: 2026-12-09T08:20:24.297Z
+- entryCount: 125（session 1件＋stroke 124件）
+- droppedEntries: 0
+- ログ内の最終stroke elapsedMs: 140,588ms
+- privacy設定によりcoordinates、paths、svgContent、projectNames、fileNames、pointerIds、deviceIdentifiersは記録されていない。
+
+### 集計結果
+
+| 指標 | pen | touch |
+|---|---:|---:|
+| ストローク数 | 38 | 86 |
+| terminal=up | 38 | 74 |
+| terminal=cancel | 0 | 12 |
+| Pointer eventCount合計 | 4,456 | 1,469 |
+| sampleCount合計 | 18,658 | 2,428 |
+| coalescedSampleCount合計 | 14,202 | 959 |
+| coalesced比率（sampleCount比） | 76.12% | 39.50% |
+| sampleRate中央値（ログ記録値） | 511.265/s | 91.96/s |
+| 1ストロークsampleCount中央値 | 85 | 17 |
+| duration中央値 | 150.5ms | 233.5ms |
+
+追加所見:
+
+- penの全38ストロークでtilt statusはobserved。twistは38件すべてno-nonzero-signalで、非ゼロ値は観測されなかった。これはこのログで値が観測されなかったことを示し、ハードウェア非対応の証明ではない。
+- penのpressure記録は18,658サンプル、nonZeroSamplesは18,586（99.61%）。ストローク単位のpressure.maxの最大は1.0。ストローク単位のpressure.meanの中央値は0.117。
+- touchのpressureは全2,428サンプルで0。touchの12 cancelはすべてtouch入力であり、penのcancelは0件。
+- touchストロークの時間区間が重なる組は28組。pointerIdが非記録のため、同時ポインターの実体や操作意図までは確定できない。
+- penの長い3ストロークは、stroke 92: 10,533ms／5,062 samples、stroke 81: 8,034ms／3,734 samples、stroke 85: 5,291ms／2,528 samples。合計11,324 samplesで、penサンプル総数の約60.7%を占める。
+- 最長stroke 92のsampleRateは480.58/s。これはsampleCountをduration秒で割った値と一致する。一方、同ストロークのinterSampleGapMsはmean 4.17ms・count 4,440で、sampleCount 5,062との差がある。全サンプルの時刻列がログに含まれないため、両指標の対象母集団・集計定義はコードで確認する必要がある。現段階で値を単純な矛盾や実機Hzとして扱わない。
+
+### 分析上の結論
+
+1. pen入力の取得量は多く、coalesced samplesがsampleCountの約76.1%を占める。描画処理が通常PointerEventだけを採用していないか、統合後の採用点数を確認する。
+2. penのpressure値は大部分が非ゼロだが、このログはストローク単位の要約しか持たない。筆圧時系列と実効線幅時系列がないため、線幅の細かな揺れがセンサー由来か、平滑化・幅変換・輪郭生成由来かは特定できない。
+3. 3本の長いストロークにpenサンプルの約60.7%が集中している。長時間・高密度入力fixtureでは、この密度を意識した処理負荷と圧縮品質の両方を評価する。
+4. このログにはsessionとstroke以外のruntime entryがない。Profiler、frame time、Worker処理時間、メモリ、zoom、DPR、Canvas backing-store寸法は評価できない。
+5. coordinates／paths／svgContent／deviceIdentifiersが無効化されているため、実際の中心線形状、輪郭、使用デバイスの機種は確認できない。今回のログだけでズーム画質の原因をCanvas、cache、SVGのいずれかに断定しない。
+6. sampleRateとinterSampleGapMsは定義・対象サンプルをコードで確認する。per-sample timestampを含む診断を使わないまま、いずれかを実機の物理サンプリングHzとして公表しない。
+
+### 次の作業
+
+1. sampleRate、interSampleGapMs、eventCount、sampleCount、coalescedSampleCountの算出元と母集団をコードで追跡し、定義を文書化する。
+2. 同一fixtureについてraw／corrected／compressedの点数、pressure profile、derived width profile、入力からプレビューまでの遅延を比較できる診断を追加する。座標・パス・SVG本文・デバイス識別子は引き続き既定で記録しない。
+3. 一定筆圧と意図的な筆圧変化のfixtureで、線幅の変動量・ピーク保持・遅延を測る。
+4. 640×360／1280×720、zoom 100／200／400／800%、DPR 1／2／3でCanvas／SVG／cacheの経路を切り分ける。
+5. 実機で採取したpen pointerログはP0 iPad実機検証の補助資料とし、機種・OS・ブラウザが確認できない限りApple Pencil実機検証完了とは扱わない。
+
+### 未変更・未確認
+
+- 今回はログ分析と計画文書の更新のみ。アプリ本体のindex.html、描画アルゴリズム、v295.4.0保存版は変更していない。
+- このログは入力取得の診断資料であり、描画品質の合格試験ではない。
+- iPad Safari／Apple Pencilの自然イベント、実際の線幅プロファイル、ズーム画質、高解像度描画、Worker自然発火イベントは引き続き未検証。
+
