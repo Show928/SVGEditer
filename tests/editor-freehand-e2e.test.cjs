@@ -155,12 +155,18 @@ async function drawThroughUi(page, faultMode) {
     const node = document.querySelector('#artboard > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist) path[data-svgstudio-pen-engine="unified"]');
     let sampleCount = 0;
     try { sampleCount = JSON.parse(node?.getAttribute('data-svgstudio-stroke-points') || '[]').length; } catch (_) {}
+    const inputPointCount = Number(node?.getAttribute('data-svgstudio-input-point-count')) || sampleCount;
+    const renderPointCount = Number(node?.getAttribute('data-svgstudio-render-point-count')) || sampleCount;
+    const pointSource = node?.getAttribute('data-svgstudio-point-source') || 'legacy';
     return {
       state: engine.getState(),
       geometry,
       preview,
       pathCount: document.querySelectorAll('#artboard > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist) path[data-svgstudio-pen-engine="unified"]').length,
       sampleCount,
+      inputPointCount,
+      renderPointCount,
+      pointSource,
       pathDataLength: node?.getAttribute('d')?.length || 0,
       geometryMessages: window.__svgstudioE2E.geometryMessages,
       terminatedWorkers: window.__svgstudioE2E.workers.filter(worker => worker.__e2eGeometryWorker && worker.__e2eTerminated).length,
@@ -168,7 +174,12 @@ async function drawThroughUi(page, faultMode) {
   });
 
   assert.ok(result.pathCount >= 1, 'A freehand SVG path must be committed through the UI');
-  assert.ok(result.sampleCount >= 4, 'Final SVG metadata must retain accepted raw input samples');
+  assert.ok(result.inputPointCount >= 4, 'The final SVG must report all accepted source samples');
+  assert.ok(result.renderPointCount >= 2, 'The committed geometry must keep enough quality-compressed samples');
+  assert.equal(result.sampleCount, result.renderPointCount, 'Stroke metadata must contain actual committed render samples');
+  assert.ok(result.inputPointCount >= result.renderPointCount, 'Compression must never increase the sample count');
+  assert.ok(['quality-compressed', 'raw-fallback'].includes(result.pointSource),
+    'The committed stroke must report whether quality compression or safe raw fallback was used');
   assert.ok(result.pathDataLength > 10, 'The final path must contain generated geometry');
   assert.equal(result.state.historyAligned, true, 'Undo/Redo stacks must remain aligned');
   assert.equal(result.state.penFinalizationPending, false, 'Finalization must not remain pending');
@@ -220,7 +231,9 @@ async function drawThroughUi(page, faultMode) {
     workerJobs: result.geometry.workerJobs,
     fallbackJobs: result.geometry.fallbackJobs,
     workerErrors: result.geometry.workerErrors,
-    acceptedRawSamples: result.sampleCount,
+    acceptedRawSamples: result.inputPointCount,
+    renderPointCount: result.renderPointCount,
+    pointSource: result.pointSource,
     finalPathLength: result.pathDataLength,
     undoRedo: 'passed',
   };

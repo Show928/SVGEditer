@@ -139,3 +139,36 @@
 1. index.htmlの入力・補正・プレビュー圧縮・ブラシ幅・Geometry Worker・確定SVGのデータフローを確認する。
 2. 同じストロークで一定筆圧の線幅変動とズーム倍率別のプレビュー／確定線を計測する。
 3. 新旧の点列を比較するテストを作り、共通strokePoints方式を小さく実装する。
+
+
+## 2026-12-09 — v295.4.0 ペン補正・共通圧縮点列の第一段階
+
+### 現行コードで確認した原因
+
+- 入力時にsmoothSampleChannelsがpressure／orientationを平滑化し、createStrokeCompressorStateが多チャンネル圧縮点列を保持する。
+- OffscreenCanvas preview WorkerはgetStrokeCompressorPreviewPointsを描画する一方、finishFreehandは圧縮器をflushした後にdraft.points=draft.rawPoints.slice()としていた。したがって、プレビューと確定SVGは異なる点列で生成されていた。
+- 圧縮器の未確定末尾はプレビュー時にそのまま連結され、確定時のflush後の圧縮結果と一致しない場合があった。
+- brushOutlineDataは可変幅の左右境界を直線Lセグメントだけで結び、拡大時の輪郭が角張って見える要因になり得た。
+
+### 実装した変更
+
+- [x] smoothPressureChannelを追加。経過時間とpressureSmoothingに応じて小さな圧力ノイズを抑え、急な圧力変化には応答する。
+- [x] smoothOutlineEdgeCommandsを追加し、左右の可変幅境界を二次曲線で滑らかに接続。Geometry WorkerとPreview Worker双方へ登録。
+- [x] getStrokeCompressorPreviewPointsが未確定tailも同じcompressorで簡略化するよう変更。preview中と最終flushのcanonical point sequenceを一致させる。
+- [x] finishFreehandはcompressor flush後の点列を確定SVGへ採用。始点・終点が元入力と一致しない場合はraw inputへfallback。
+- [x] SVG path metadataに入力点数、確定描画点数、point sourceを記録。raw sample配列全体は重複保存しない。
+- [x] UI E2Eに入力点数≧描画点数、描画点数metadataとの一致、quality-compressed／raw-fallbackの判定を追加。
+- [x] 単体回帰に筆圧ノイズ抑制、急変追従、輪郭Qコマンド、preview tailとflushの一致を追加。
+
+### 検証状況
+
+- CI実行前。成功・失敗の結果はまだ記録しない。
+- 既存320×180合成品質ゲートは旧commitで成功しているが、v295.4.0の変更を含む最終確認は未完了。
+- 高解像度、倍率別、DPR別、iPad実機は未検証。
+
+### 次の作業
+
+1. 新commitでGitHub Actionsの全テストを実行。
+2. 圧縮後の採用点数と元入力点数、alpha/RGB/輪郭指標、Worker/fallbackの同一形状を確認。
+3. 640×360／1280×720、100〜800% zoom、DPR 1／2／3の比較試験を追加。
+4. iPad実機で線幅の揺れと拡大時のベクター輪郭を確認。

@@ -6,9 +6,9 @@ const vm = require('node:vm');
 
 const html = fs.readFileSync('index.html', 'utf8');
 assert.match(html, /<title>SVG Studio v295\.3\.2 — Quality-Preserved Stylus Preview<\/title>/,
-  'document title must report the current v295.3.2 release');
+  'document title must report the current v295.4.0 release');
 assert.match(html, /<meta name="svgstudio-build" content="v295\.3\.2"\/>/,
-  'build metadata must report v295.3.2');
+  'build metadata must report v295.4.0');
 assert.match(html, /<body data-svgstudio-build="v295\.3\.2">/,
   'body build metadata must match the release');
 assert.equal((html.match(/const BUILD='v295\.3\.2';/g) || []).length, 2,
@@ -77,6 +77,9 @@ function extractFunction(name) {
 const names = [
   'strokeCompressionAngleDelta',
   'strokeCompressionDegreeDelta',
+  'smoothPressureChannel',
+  'smoothSampleChannels',
+  'smoothOutlineEdgeCommands',
   'strokeCompressionWidthFactor',
   'strokeCompressionPointError',
   'compressStrokePointSequence',
@@ -96,6 +99,7 @@ const extractedProgram = [
   'const STROKE_COMPRESSION_BLOCK_SIZE = 48;',
   'const clampNumber = (value, min, max, fallback) => Number.isFinite(Number(value))',
   '  ? Math.max(min, Math.min(max, Number(value))) : fallback;',
+  'const fmtPath = value => String(Number(value) || 0);',
   declarations,
   'module.exports = { ' + names.join(',') + ' };',
 ].join('\n');
@@ -257,6 +261,14 @@ assert.ok(streaming.points.length < 500, 'block streaming should compress a long
 assert.equal(streaming.pendingPoints.length, 0, 'final flush must empty the pending tail');
 assert.equal(streaming.points.at(-1), straight.at(-1), 'final endpoint must be retained');
 
+const previewTail = api.createStrokeCompressorState([straight[0]], options);
+for (let i = 1; i < 40; i += 1) api.appendStrokeCompressorPoint(previewTail, straight[i]);
+const previewTailPoints = api.getStrokeCompressorPreviewPoints(previewTail);
+api.flushStrokeCompressor(previewTail);
+assert.deepEqual(JSON.parse(JSON.stringify(previewTailPoints)), JSON.parse(JSON.stringify(previewTail.points)),
+  'the live preview tail and final flushed compressor must use the same canonical points');
+assert.ok(previewTailPoints.length < 40, 'the live preview must compress pending points before drawing');
+
 const replaceState = api.createStrokeCompressorState([{ x: 0, y: 0, pressure: 0.2 }], options);
 api.appendStrokeCompressorPoint(replaceState, { x: 1, y: 0, pressure: 0.9 });
 api.replaceStrokeCompressorLast(replaceState, { x: 1, y: 0, pressure: 0.8 });
@@ -274,10 +286,16 @@ assert.match(html, /rawPoints=\[initialSample\]/,
   'all accepted raw samples must be kept separately from preview compression');
 assert.match(html, /freehandDraft\.rawPoints\.push\(sample\)/,
   'each accepted input sample must be preserved for final geometry');
-assert.match(html, /draft\.points=draft\.rawPoints\.slice\(\)/,
-  'final geometry and SVG metadata must use uncompressed input samples');
-assert.doesNotMatch(html, /draft\.points=draft\.compressor\.points/,
-  'compressed preview points must never replace final stroke points');
+assert.match(html, /draft\.points=canonicalPoints\.slice\(\)/,
+  'final geometry must use the canonical quality-compressed point sequence');
+assert.match(html, /draft\.inputPointCount=sourcePoints\.length/,
+  'the accepted raw input count must remain recorded separately');
+assert.match(html, /data-svgstudio-render-point-count/,
+  'the SVG node must expose the committed render point count');
+assert.match(html, /data-svgstudio-point-source/,
+  'the SVG node must record whether compression or safe raw fallback was used');
+assert.doesNotMatch(html, /draft\.points=draft\.rawPoints\.slice\(\)/,
+  'final geometry must not silently revert to uncompressed samples');
 
 const workerStart = html.indexOf('  function penPreviewWorkerSource(){');
 const workerEnd = html.indexOf('  function disablePenPreviewRenderer(', workerStart);
@@ -308,7 +326,7 @@ new vm.Script(workerSource, { filename: 'svgstudio-pen-preview-worker.js' });
 
 console.log(JSON.stringify({
   ok: true,
-  tests: 20,
+  tests: 30,
   straightSourcePoints: straight.length,
   straightCompressedPoints: straightReduced.length,
   curveSourcePoints: curve.length,

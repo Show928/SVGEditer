@@ -1,8 +1,8 @@
 # ペン補正・線幅安定化・ズーム品質 改善仕様案
 
 - 作成日: 2026-12-09
-- 対象ビルド: v295.3.2
-- 状態: **設計案・未実装**
+- 対象ビルド: v295.4.0
+- 状態: **v295.4.0で第一段階のコード実装済み。CI確認待ち。高解像度・実機検証は未完了。**
 - 対象: ペン入力、ライブプレビュー、確定SVG、Undo/Redo、保存／再読込
 
 ## 1. 背景と解決したい問題
@@ -15,6 +15,15 @@
 
 今回の目的は、補正を弱めて処理を軽くすることではない。**補正後の線のなめらかさを維持しながら、座標と線幅を同じ点単位で整理し、プレビューと確定線に共通の少ない打点を使うこと**である。
 
+## v295.4.0 実装状況
+
+- smoothPressureChannelを追加。PointerEventの時間差を使った一次平滑化と、急な筆圧変化への応答補正を行う。
+- ブラシの左右輪郭境界をsmoothOutlineEdgeCommandsの二次曲線で接続。Worker／同期fallback／プレビューWorkerのすべてへ同じ関数を埋め込む。
+- getStrokeCompressorPreviewPointsは未確定末尾も圧縮し、最終flushと同じcanonical pointsを返す。
+- finishFreehandは圧縮後の共通点列を最終SVGへ採用。始点・終点の参照一致が確認できない場合はraw inputへfallbackする。
+- SVGに入力点数・描画点数・点列sourceを属性保存。raw sample全配列を重複保存しない。
+- このcommitのCI結果は未確認。既存320×180品質ゲートは過去の試験で通過済みだが、新しい変更を含む最終確認と高解像度条件の合格は別途確認する。
+
 ## 2. 基本方針
 
 ### 採用候補
@@ -22,7 +31,7 @@
 - 入力座標、筆圧、線幅、傾き、twist、接線圧、時刻などを、点ごとに一体のデータとして扱う。
 - まず座標と線幅の揺れを補正し、その後、形状と線幅の両方を評価して不要な点を間引く。
 - 間引き後の共通点列を、ライブプレビューと最終SVG生成の両方へ渡す。
-- 元の採用入力点は別に保持し、比較・回帰検証・必要な再計算に使えるようにする。
+- 元の採用入力点はストローク操作中・finalization中に保持する。確定SVGには全配列を重複保存せず、入力点数と確定描画点数を属性記録する。必要に応じて別の診断fixtureで元配列を比較する。
 - ズーム中に低解像度のプレビュー画像を単純拡大せず、現在の表示倍率とdevicePixelRatioに応じて再描画する。
 
 ### 避けること
@@ -255,3 +264,17 @@ strokePointsの1点は、最低限次の情報を一緒に保持する。
 - [ ] 640×360／1280×720、100〜800% zoom、DPR 1〜3を比較する。
 - [ ] 対称描画・消しゴム・Undo/Redo・保存／再読込を回帰する。
 - [ ] CI品質ゲートとiPad実機結果を記録する。
+
+
+## v295.4.0 実装チェック
+
+- [x] rawPointsとpreview compressorの不一致を確認。
+- [x] 時間依存pressure smoothingを実装。
+- [x] ブラシ輪郭のquadratic smoothingを実装し、両Worker sourceへ登録。
+- [x] preview pending tailをfinal flushと同じcompressorで簡略化。
+- [x] final SVGへcanonical compressed pointsを採用し、端点不一致時はraw fallback。
+- [x] input/render point countsとsourceをSVG metadataへ追加。
+- [x] 単体テストとE2Eに圧縮点数・source metadataの検査を追加。
+- [ ] GitHub Actionsで新commitのCI成功を確認。
+- [ ] 640×360／1280×720、倍率100〜800%、DPR 1〜3で再計測。
+- [ ] iPad Safari・Apple Pencilで実線幅と拡大輪郭を確認。

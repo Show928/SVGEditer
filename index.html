@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- SVG Studio v295.3: quality compression is preview-only; final SVG geometry preserves accepted raw input points. -->
+<!-- SVG Studio v295.4.0: preview and final SVG share quality-compressed samples; pressure noise filtering and smooth vector outlines. -->
 <!-- SVG Studio v245: bound long-session UI caches and reset per-document layer state. -->
 <!-- SVG Studio v238: unify projects and management on one page; fold search, filters, sorting, backup and audit into expandable options. -->
 <!-- SVG Studio v174: add conservative straight-segment node simplification with bounded geometric tolerance; do not alter cubic/Bezier-controlled segments. -->
@@ -63,7 +63,7 @@ Keep the three filters: all / recent / favorites, with their accessible tab sema
 <!-- v294.4: test preview DPR clamping, invalid-DPR fallback, and reflected affine acceptance. -->
 <!-- v295 P0: add opt-in bounded profiling for stylus input, preview, geometry worker, and finalization. -->
 <!-- v294.5: compare live SVG preview geometry with final fallback and Worker paths across modern and legacy pen styles. -->
-<meta name="svgstudio-build" content="v295.3.2"/>
+<meta name="svgstudio-build" content="v295.4.0"/>
 <!-- v53: Crash recovery checkpoints, storage-failure handling, and bounded edit-history memory. -->
 <!-- v108: harden IndexedDB connection lifecycle, isolate recovery fallbacks per project, and guard concurrent document saves. -->
 <!-- v111: preserve divergent cross-tab recovery checkpoints; clear only recovery content that is actually saved. -->
@@ -123,7 +123,7 @@ try {
   document.documentElement.dataset.motion = 'on';
 }
 </script>
-<title>SVG Studio v295.3.2 — Quality-Preserved Stylus Preview</title>
+<title>SVG Studio v295.4.0 — Width-Stable Vector Pen</title>
 <style>
 :root{
   color-scheme:light;
@@ -4078,7 +4078,7 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
 @media(max-width:520px){.pen-log-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.pen-log-actions .btn{flex:1 1 calc(50% - 6px)}}
 </style>
 </head>
-<body data-svgstudio-build="v295.3.2">
+<body data-svgstudio-build="v295.4.0">
 <div class="home-app is-projects-home" id="homeApp">
 <header class="home-topbar">
 <div class="home-brand"><div class="brand-mark"><svg aria-hidden="true" viewbox="0 0 24 24"><path d="M5 17.5 12 4l7 13.5H5Z" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.8"></path><path d="M8.2 13.5h7.6" stroke="currentColor" stroke-linecap="round" stroke-width="1.6"></path></svg></div><span class="home-brand-name">SVG Studio</span></div>
@@ -13431,6 +13431,18 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
     }
     return d;
   }
+  function smoothOutlineEdgeCommands(points,startCommand='M'){
+    if(!Array.isArray(points)||!points.length)return '';
+    const command=startCommand==='L'?'L':'M';
+    const pointText=p=>fmtPath(p.x)+' '+fmtPath(p.y);
+    if(points.length===1)return command+' '+pointText(points[0]);
+    if(points.length===2)return command+' '+pointText(points[0])+' L '+pointText(points[1]);
+    const midpoint=(a,b)=>({x:(a.x+b.x)*.5,y:(a.y+b.y)*.5});
+    let d=command+' '+pointText(points[0])+' L '+pointText(midpoint(points[0],points[1]));
+    for(let i=1;i<points.length-1;i++)d+=' Q '+pointText(points[i])+' '+pointText(midpoint(points[i],points[i+1]));
+    d+=' L '+pointText(points[points.length-1]);
+    return d;
+  }
   function brushOutlineData(points,width,smoothing,style={}){
     const pts=smoothFreehandPoints(points,smoothing,style.stabilization??penStyle.stabilization);if(!pts.length)return '';
     const preset=style.preset||'round',baseAngle=(Number(style.nibAngle??penStyle.nibAngle)||45)*Math.PI/180;
@@ -13478,7 +13490,7 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
       const dx=next.x-prev.x,dy=next.y-prev.y,len=Math.hypot(dx,dy)||1,nx=-dy/len,ny=dx/len,half=halfWidthAt(i,nx,ny);
       left.push({x:p.x+nx*half,y:p.y+ny*half});right.push({x:p.x-nx*half,y:p.y-ny*half});
     });
-    const all=[...left,...right.reverse()];let d='M '+all.map((p,i)=>(i?'L ':'')+fmtPath(p.x)+' '+fmtPath(p.y)).join(' ')+' Z';
+    let d=smoothOutlineEdgeCommands(left,'M')+smoothOutlineEdgeCommands(right.slice().reverse(),'L')+' Z';
     if(preset!=='calligraphy'){
       for(const i of [0,pts.length-1]){const p=pts[i],prev=pts[Math.max(0,i-1)],next=pts[Math.min(pts.length-1,i+1)],dx=next.x-prev.x,dy=next.y-prev.y,len=Math.hypot(dx,dy)||1,r=Math.max(.22,halfWidthAt(i,-dy/len,dx/len));d+=` M ${fmtPath(p.x-r)} ${fmtPath(p.y)} a ${fmtPath(r)} ${fmtPath(r)} 0 1 0 ${fmtPath(r*2)} 0 a ${fmtPath(r)} ${fmtPath(r)} 0 1 0 ${fmtPath(-r*2)} 0 Z`;}
     }
@@ -13504,10 +13516,22 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
     if(!Object.prototype.hasOwnProperty.call(allowed,current)||!allowed[current].includes(nextState))return false;
     draft.lifecycleState=nextState;return true;
   }
+  function smoothPressureChannel(previousValue,nextValue,elapsedMs,smoothing=.18){
+    const previous=clampNumber(previousValue,.02,1,.56),next=clampNumber(nextValue,.02,1,.56);
+    const strength=clampNumber(smoothing,0,.9,.18);
+    if(strength<=0)return next;
+    const dt=clampNumber(elapsedMs,2,80,16),timeConstantMs=7+strength*115;
+    const baseAlpha=1-Math.exp(-dt/timeConstantMs),delta=Math.abs(next-previous);
+    // Small sensor fluctuations are filtered; large pressure changes remain responsive.
+    const peakResponse=clampNumber((delta-.055)/.24,0,1,0);
+    const alpha=baseAlpha+(Math.max(baseAlpha,.9)-baseAlpha)*peakResponse;
+    return clampNumber(previous+(next-previous)*alpha,.02,1,next);
+  }
   function smoothSampleChannels(last,sample,style){
     if(!last)return sample;
+    const elapsedMs=clampNumber(Number(sample.time)-Number(last.time),2,80,16);
     const pressureAlpha=1-clampNumber(style.pressureSmoothing,0,.9,.18)*.88;
-    sample.pressure=clampNumber(last.pressure,0,1,.56)+(sample.pressure-clampNumber(last.pressure,0,1,.56))*pressureAlpha;
+    sample.pressure=smoothPressureChannel(last.pressure,sample.pressure,elapsedMs,style.pressureSmoothing);
     const tiltAlpha=1-clampNumber(style.tiltSmoothing,0,.9,.22)*.88;
     const priorAngle=Number.isFinite(last.tiltAngle)?last.tiltAngle:sample.tiltAngle;
     const currentAngle=Number.isFinite(sample.tiltAngle)?sample.tiltAngle:priorAngle;
@@ -13645,7 +13669,14 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
       if(metadata)setNodeMetadata(node,({gpen:'Gペン',round:'丸ペン',technical:'ミリペン',pencil:'鉛筆',marker:'マーカー',calligraphy:'カリグラフィーペン',soft:'ソフトブラシ'})[style.preset]||'カスタムペン');
       node.setAttribute('data-svgstudio-drawing-mode','brush');node.setAttribute('data-svgstudio-brush-preset',style.preset||'round');node.setAttribute('data-svgstudio-pen-engine','unified');node.setAttribute('data-svgstudio-pen-preset',style.preset||'round');
     }
-    if(metadata){node.setAttribute('data-svgstudio-stroke-points',JSON.stringify(draft.points));node.setAttribute('data-svgstudio-stroke-style',JSON.stringify(style));}
+    if(metadata){
+      node.setAttribute('data-svgstudio-stroke-points',JSON.stringify(draft.points));
+      node.setAttribute('data-svgstudio-stroke-style',JSON.stringify(style));
+      const inputPointCount=Number.isFinite(Number(draft.inputPointCount))?Math.max(draft.points.length,Number(draft.inputPointCount)):draft.points.length;
+      node.setAttribute('data-svgstudio-input-point-count',String(inputPointCount));
+      node.setAttribute('data-svgstudio-render-point-count',String(draft.points.length));
+      node.setAttribute('data-svgstudio-point-source',String(draft.pointSource||'derived'));
+    }
     penPerformanceProfiler.end(profileToken,{pointCount:draft?.points?.length||0,kind:draft?.kind||'unknown',metadata,pathDataProvided:typeof pathData==='string'&&Boolean(pathData)});
     return node;
   }
@@ -13702,6 +13733,7 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
         `const fmtPath=${fmtPath.toString()};`,
         smoothFreehandPoints.toString(),
         pencilPathData.toString(),
+        smoothOutlineEdgeCommands.toString(),
         brushOutlineData.toString(),
         `self.onmessage=function(event){const data=event.data||{};try{const paths=(data.jobs||[]).map(job=>{const style=job.style||{};if(job.kind==='legacyPencil')return pencilPathData(job.points||[],style.smoothing,style.stabilization);const renderStyle=job.kind==='legacyBrush'?{...style,pressureCurve:1,pressureSensitivity:1,speedSensitivity:0,speedCurve:1,taperStart:0,taperEnd:0}:style;return brushOutlineData(job.points||[],style.width,style.smoothing,renderStyle);});self.postMessage({id:data.id,paths});}catch(error){self.postMessage({id:data.id,error:String(error&&error.message||error)});}};`
       ].join('\n');
@@ -13811,6 +13843,7 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
       `const fmtPath=${fmtPath.toString()};`,
       smoothFreehandPoints.toString(),
       pencilPathData.toString(),
+      smoothOutlineEdgeCommands.toString(),
       brushOutlineData.toString(),
       normalizePenPreviewAffine.toString(),
       strokeCompressionAngleDelta.toString(),
@@ -14421,7 +14454,13 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
     if(!target.length)return false;target[target.length-1]=point;return true;
   }
   function getStrokeCompressorPreviewPoints(state){
-    if(!state)return [];return state.pendingPoints.length?state.points.concat(state.pendingPoints):state.points;
+    if(!state)return [];
+    if(!state.pendingPoints.length)return state.points;
+    const anchor=state.points.at(-1),segment=anchor?[anchor,...state.pendingPoints]:state.pendingPoints.slice();
+    let reduced;
+    try{reduced=compressStrokePointSequence(segment,state.options);}catch(_){reduced=segment;}
+    const additions=anchor?reduced.slice(1):reduced;
+    return state.points.concat(additions);
   }
   function flushStrokeCompressor(state){
     if(!state)return [];
@@ -14669,8 +14708,16 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
     try{
       cancelFreehandPreview();clearPenPreviewRenderer();
       flushStrokeCompressor(draft.compressor);
-      // Compression is preview-only: preserve every accepted input point for final SVG geometry and metadata.
-      draft.points=draft.rawPoints.slice();draft.inputPointCount=draft.rawPoints.length;draft.compressedPointCount=draft.compressor.points.length;
+      const sourcePoints=Array.isArray(draft.rawPoints)?draft.rawPoints:[];
+      const compressedPoints=Array.isArray(draft.compressor?.points)?draft.compressor.points:[];
+      const endpointsMatch=sourcePoints.length===1
+        ?compressedPoints.length===1&&compressedPoints[0]===sourcePoints[0]
+        :compressedPoints.length>=2&&compressedPoints[0]===sourcePoints[0]&&compressedPoints.at(-1)===sourcePoints.at(-1);
+      const canonicalPoints=endpointsMatch?compressedPoints:sourcePoints;
+      draft.points=canonicalPoints.slice();
+      draft.inputPointCount=sourcePoints.length;
+      draft.compressedPointCount=draft.points.length;
+      draft.pointSource=endpointsMatch?'quality-compressed':'raw-fallback';
     }catch(error){
       if(freehandDraft===draft)freehandDraft=null;
       if(pointerOperation?.kind==='drawFreehand')pointerOperation=null;
@@ -26855,8 +26902,8 @@ body.dark .v71-audit-count.error strong,body.dark .v71-audit-level.error{color:#
 <script id="svgstudio-v208-v209-core-foundation">
 (()=>{
   'use strict';
-  const BUILD='v295.3.2';
-  const TITLE='SVG Studio v295.3.2 — Quality-Preserved Stylus Preview';
+  const BUILD='v295.4.0';
+  const TITLE='SVG Studio v295.4.0 — Width-Stable Vector Pen';
   const EXPECTED_WORKSPACES=['basic','pen','shape','path','appearance','structure','layout','numeric','transform'];
   const CORE_APIS=['SVGStudioWorkspaceConsolidationAudit','SVGStudioDocumentEngine','SVGStudioProjectBridge','SVGStudioWorkspaceRegistry','SVGStudioPanels','SVGStudioCanvasViewport','SVGStudioGeometricBoolean','SVGStudioBooleanIntegration','SVGStudioDocumentAudit','SVGStudioProductionPreflight','SVGStudioReleaseReadiness','SVGStudioDiagnostics','SVGStudioFramePriority','SVGStudioPenGeometryWorker','SVGStudioPenPreviewRenderer','SVGStudioFramePriorityMonitor','SVGStudioFramePriorityBenchmark','SVGStudioDeviceAdaptivePen','SVGStudioRealDeviceDiagnostics','SVGStudioStabilityRegressionSuite','SVGStudioWorkerLifecycleDiagnostics','SVGStudioBrowserCompatibilityDiagnostics','SVGStudioRuntimeCompatibilityGate','SVGStudioPreviewParityBenchmark','SVGStudioCrossBrowserReportAggregator','SVGStudioPenLogger'];
   const $=selector=>document.querySelector(selector);
@@ -27199,7 +27246,7 @@ body.dark input[type="search"]{color-scheme:dark}
 <script id="svgstudio-v217-device-large-document-audit">
 (()=>{
   'use strict';
-  const BUILD='v295.3.2';
+  const BUILD='v295.4.0';
   const $=selector=>document.querySelector(selector);
   let lastReport=null, running=false;
   const waitTurn=()=>new Promise(resolve=>{
