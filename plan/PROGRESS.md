@@ -371,3 +371,37 @@ UIの短い描画試験では13 input samples／13 render pointsで、点数は�
 ### 着手時点
 
 - 現時点では計画・進捗MDのみ更新。コード変更・テスト実行はこれから。
+
+
+## 2026-12-11 — ペンログ計測定義の明示（v295.4.1）
+
+### コード調査で確定した現行定義
+
+- `eventCount`: document captureで処理したpointerdown／move／up／cancel等のイベント回数。strokeの各イベントで1加算。
+- `sampleCount`: 各イベントの `getCoalescedEvents()` から採用したサンプル数。配列が空・API非対応時はイベント本体1件を採用。1イベントあたり512件を超える場合は末尾512件のみ採用する。
+- `coalescedSampleCount`: 各イベントで採用された配列の「先頭1件を除く数」の合計。512件上限で除外された数は従来この値に含まれない。
+- `sampleRate`: `sampleCount / durationMs * 1000`。durationMsはpointerdown handler内で計測を開始し、pointerup／cancel等の終了handlerで確定した `performance.now()` の経過時間。物理デバイスのサンプリングHzではない。
+- `interSampleGapMs`: 隣接採用サンプル間の時間差のうち、同じ時計ソースで `0 <= gap < 10,000ms` の区間だけを集計。負値、10,000ms以上、Event.timeStampとperformance.now()のソース切替は除外される。
+
+### v295.4.1の実装
+
+- 旧フィールド `sampleRate`／`sampleCount`／`coalescedSampleCount`／`interSampleGapMs` は維持。
+- `sampleThroughputHz` と `sampleRateBasis` を追加し、旧sampleRateが「採用サンプル数／handler計測duration」であることを明示。
+- `reportedCoalescedSampleCount` と `truncatedSampleCount` を追加。旧coalescedSampleCountとの互換性を保ちながら、512件上限で切り捨てられた件数を識別可能にした。
+- `sampleTiming` に期待区間数・測定区間数・除外区間数、除外理由別件数、Event.timeStamp件数、performance.now fallback件数、Event.timeStampの値域幅を追加。個々のタイムスタンプや座標は保存しない。
+- `metricsVersion: 1` をペンログpayloadへ追加。schemaVersion 2と従来フィールドは維持。
+- `tests/pen-logger.test.cjs` を追加し、通常計測、逆行／長すぎる時間差、時計ソース切替、512件capを検査。GitHub Actions workflowにも実行stepを追加。
+- アプリbuild識別子をv295.4.1へ更新。筆圧補正・ブラシ輪郭・SVG生成など描画経路は変更していない。
+
+### 検証状態
+
+- [x] コード上の計算式と採用母集団を確認。
+- [x] 既存主要フィールドを維持し、追加診断を実装。
+- [x] 4シナリオの回帰テストとCI実行stepを追加。
+- [ ] v295.4.1 GitHub Actions CI結果を確認。
+- [ ] iPad Safari／Apple Pencil実機での入力計測。ログ計算の検証とは別項目。
+
+### 次の作業
+
+- raw／corrected／compressedの点数、per-sample pressure、実効線幅、プレビュー反映遅延を比較する診断を追加する。
+- 一定筆圧・意図的な筆圧変化・短いピークのfixtureを作り、線幅の変動量とピーク保持を計測する。
