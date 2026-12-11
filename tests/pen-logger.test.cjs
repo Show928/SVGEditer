@@ -110,7 +110,7 @@ let assertions = 0;
   assert.equal(stroke.sampleTiming.measuredIntervals, 3);
   assert.equal(stroke.sampleTiming.excludedIntervals, 0);
   assert.equal(stroke.interSampleGapMs.count, 3);
-  assertions += 15;
+  assertions += 14;
 }
 
 // Negative timestamp deltas and deltas >= 10,000 ms are counted as exclusions.
