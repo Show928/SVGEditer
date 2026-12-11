@@ -339,7 +339,7 @@ UIの短い描画試験では13 input samples／13 render pointsで、点数は�
 ### 検証
 
 - [x] GitHubから更新後のPLAN.mdを再取得して内容を確認。
-- [ ] この計画整理コミットを含むCI／Pages結果を確認する。
+- [x] 最新の計画整理コミットに対するpush workflow runは作成されていない（run一覧0件）。今回の変更はMarkdownのみで、アプリ本体・テスト・Pages設定に変更なし。したがってこの文書変更自体のCI／Pages成功とは表現せず、コードの最終確認結果（v295.4.0のCI・Pages成功）と区別する。
 
 ### コミット
 
