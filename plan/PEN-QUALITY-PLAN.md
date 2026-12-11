@@ -1,8 +1,8 @@
 # ペン補正・線幅安定化・ズーム品質 改善仕様案
 
 - 作成日: 2026-12-09
-- 対象ビルド: v295.4.0
-- 状態: **v295.4.0第一段階実装済み。CI全工程・Pages成功。実入力ペンログの集計分析済み。計測定義の確認、線幅時系列、倍率別・高解像度・DPR別・iPad実機検証は未完了。**
+- 対象ビルド: v295.4.1（描画品質改善の基準実装はv295.4.0）
+- 状態: **v295.4.0の描画第一段階を維持。v295.4.1でペンログ計測定義と回帰テストを追加。線幅時系列、倍率別・高解像度・DPR別・iPad実機検証は未完了。**
 - 対象: ペン入力、ライブプレビュー、確定SVG、Undo/Redo、保存／再読込
 
 ## 1. 背景と解決したい問題
@@ -307,7 +307,7 @@ v295.4.0のCI fixtureにおける点数削減率や320×180品質値は、今回
 
 1. pen入力点は十分に多く、sampleCountの76.12%がcoalesced samples。描画経路が通常イベントだけでなくcoalesced samplesを統合しているか、実際の採用点数と比較する。
 2. pressureはほぼすべて非ゼロだが、ログはstroke単位の集計値のみ。時系列がないため、細かな線幅変動の原因が入力ノイズ、平滑化、pressure-to-width変換、輪郭生成のどこにあるかは判断できない。
-3. 最長stroke 92ではsampleRate 480.58/s、interSampleGapMs.mean 4.17ms・count 4,440。sampleRateはsampleCount／duration秒で再計算できる一方、gap countはsampleCount−1と一致しない。全サンプルのtimestampがないため、対象母集団と算出方法をコードで確認する。いずれの値も、確認前に物理デバイスのサンプリングHzと断定しない。
+3. 最長stroke 92では旧sampleRate 480.58/s、interSampleGapMs.mean 4.17ms・count 4,440。コード調査で、sampleRateは採用sampleCountをpointerdown〜終了handler間のperformance.now() durationで割った処理スループット、gap countは同一時計ソースで0〜10,000ms未満の隣接区間だけと確認した。負の差・10,000ms以上・時計ソース切替は除外される。個々の時刻を保存していない旧ログだけでは除外理由別の内訳は復元できない。いずれも物理デバイスのサンプリングHzではない。
 4. runtime entryがないため、Profiler、frame time、Worker処理時間、メモリ、preview遅延は評価できない。
 5. zoom、DPR、Canvas backing-store寸法、最終SVG輪郭、座標・パスがないため、ズーム時の画質低下原因は特定できない。
 6. deviceIdentifiersが無効のため、pointerType=penは確認できるが、Apple PencilやiPadの機種・OSをこのログ単独で証明できない。
@@ -327,7 +327,7 @@ v295.4.0のCI fixtureにおける点数削減率や320×180品質値は、今回
 - [x] 入力から確定SVGまでのデータフローをコード上で特定し、v295.4.0でpreview点列と確定点列をflush済み共通圧縮点列へ統一した。
 - [ ] 線幅の細かな変動を再現するfixtureと、per-sample pressure／実効線幅の実入力ベースラインを作る。
 - [x] 2026-12-09実入力ログのstroke数・sample数・coalesced比率・pressure／tilt要約を集計し、制約と未確認事項を記録する。
-- [ ] sampleRateとinterSampleGapMsの算出式・対象サンプル母集団をコードで確認し、診断仕様へ明記する。
+- [x] sampleRateとinterSampleGapMsの算出式・対象サンプル母集団をコードで確認し、診断仕様へ明記する（v295.4.1で追加フィールドも実装）。
 - [ ] 座標・パスを既定では保存せずに、pressure／実効線幅時系列・点数・処理時間を比較できる診断を追加する。
 - [ ] ズーム時の画質低下箇所をCanvas／SVG／キャッシュに分けて特定する。
 - [ ] inputSamples／correctedSamples／strokePointsのデータモデルを設計する。
@@ -351,3 +351,43 @@ v295.4.0のCI fixtureにおける点数削減率や320×180品質値は、今回
 - [x] GitHub Actions CI全工程成功（run 48228057643）。
 - [ ] 640×360／1280×720、倍率100〜800%、DPR 1〜3で再計測。
 - [ ] iPad Safari・Apple Pencilで実線幅と拡大輪郭を確認。
+
+
+## 14. 2026-12-11 — v295.4.1 ペンログ計測の定義
+
+### 採用サンプル数とイベント数
+
+- `eventCount` はpointer event handlerの処理数。
+- `sampleCount` はイベントごとに採用したサンプル配列の要素数合計。coalesced APIから空配列が返る／APIがない場合はイベント本体を1点として採用する。
+- `MAX_SAMPLES_PER_EVENT=512` を維持し、超過時は末尾512点を採用。除外したサンプルは `truncatedSampleCount` に計上する。
+- 互換性のため従来の `coalescedSampleCount` は採用配列の先頭1件以外の合計として維持。上限で除外した件数を加えた観測総数は `reportedCoalescedSampleCount` に出す。
+
+### スループットと時間差
+
+- `sampleRate` は従来互換フィールド。式は `sampleCount / (durationMs / 1000)`。
+- `durationMs` はpointerdown handlerで記録を開始してから、pointerup／cancel／lost-capture／interrupted等の終了handlerで確定するまでの `performance.now()` 経過時間。
+- `sampleThroughputHz` は同じ式の明示名。`sampleRateBasis='accepted-samples-per-handler-duration'` を併記する。どちらも物理ペンセンサーのsampling frequencyを意味しない。
+- `interSampleGapMs` は隣接する採用サンプルで時計ソースが同一、かつ `0 <= gap < 10000ms` の差だけを集計する。0msの差も有効値として含む。
+- Event.timeStampが有限値でないサンプルはperformance.now()へfallbackする。異なる時計ソース間は差を計算せず、除外数を記録する。
+
+### 追加フィールド
+
+| フィールド | 意味 |
+|---|---|
+| `metricsVersion` | 計測フィールド定義の版（1）。schemaVersion 2と従来フィールドは維持。 |
+| `sampleThroughputHz` | legacy `sampleRate` と同値。handler durationに対する採用サンプル処理スループット。 |
+| `sampleRateBasis` | 上記の算出基準を示す固定文字列。 |
+| `reportedCoalescedSampleCount` | 採用coalesced extras＋512件capで切り捨てた件数。 |
+| `truncatedSampleCount` | 1イベントあたり512件capで採用対象外となったサンプル数。 |
+| `sampleTiming.expectedIntervals` | `max(0, sampleCount - 1)`。 |
+| `sampleTiming.measuredIntervals` | `interSampleGapMs.count` と同じ有効区間数。 |
+| `sampleTiming.excludedIntervals` | 負値・10,000ms以上・時計ソース切替で除外した区間数。 |
+| `sampleTiming.excludedNegativeIntervals` | 時刻が逆行した隣接区間数。 |
+| `sampleTiming.excludedLongIntervals` | 10,000ms以上の隣接区間数。 |
+| `sampleTiming.excludedClockSourceTransitions` | Event.timeStampとperformance.now()の切替境界数。 |
+| `sampleTiming.eventTimestampSamples` | 有限のEvent.timeStampを持つ採用サンプル数。 |
+| `sampleTiming.performanceFallbackSamples` | performance.now()を使った採用サンプル数。 |
+| `sampleTiming.eventTimestampRangeMs` | 有限Event.timeStampの最大−最小。個別時刻は保存しない。 |
+| `sampleTiming.truncatedSampleCount` | 上限で除外した件数（top-levelとの重複表示）。 |
+
+`expectedIntervals = measuredIntervals + excludedIntervals` を回帰テストで検証する。座標・パス・SVG本文・pointerId・device識別子は引き続き記録しない。診断はstroke単位の集約値であり、per-sample pressure／実効線幅／preview lagの時系列計測は次段階に残る。
