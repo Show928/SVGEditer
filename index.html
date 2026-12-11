@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- SVG Studio v295.4.1: shared pen geometry plus explicit sampling, timestamp-gap, and coalesced-sample diagnostics. -->
+<!-- SVG Studio v295.4.2: shared pen geometry plus explicit sampling, timestamp-gap, and coalesced-sample diagnostics. -->
 <!-- SVG Studio v245: bound long-session UI caches and reset per-document layer state. -->
 <!-- SVG Studio v238: unify projects and management on one page; fold search, filters, sorting, backup and audit into expandable options. -->
 <!-- SVG Studio v174: add conservative straight-segment node simplification with bounded geometric tolerance; do not alter cubic/Bezier-controlled segments. -->
@@ -63,7 +63,7 @@ Keep the three filters: all / recent / favorites, with their accessible tab sema
 <!-- v294.4: test preview DPR clamping, invalid-DPR fallback, and reflected affine acceptance. -->
 <!-- v295 P0: add opt-in bounded profiling for stylus input, preview, geometry worker, and finalization. -->
 <!-- v294.5: compare live SVG preview geometry with final fallback and Worker paths across modern and legacy pen styles. -->
-<meta name="svgstudio-build" content="v295.4.1"/>
+<meta name="svgstudio-build" content="v295.4.2"/>
 <!-- v53: Crash recovery checkpoints, storage-failure handling, and bounded edit-history memory. -->
 <!-- v108: harden IndexedDB connection lifecycle, isolate recovery fallbacks per project, and guard concurrent document saves. -->
 <!-- v111: preserve divergent cross-tab recovery checkpoints; clear only recovery content that is actually saved. -->
@@ -123,7 +123,7 @@ try {
   document.documentElement.dataset.motion = 'on';
 }
 </script>
-<title>SVG Studio v295.4.1 — Width-Stable Vector Pen</title>
+<title>SVG Studio v295.4.2 — Width-Stable Vector Pen</title>
 <style>
 :root{
   color-scheme:light;
@@ -4078,7 +4078,7 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
 @media(max-width:520px){.pen-log-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.pen-log-actions .btn{flex:1 1 calc(50% - 6px)}}
 </style>
 </head>
-<body data-svgstudio-build="v295.4.1">
+<body data-svgstudio-build="v295.4.2">
 <div class="home-app is-projects-home" id="homeApp">
 <header class="home-topbar">
 <div class="home-brand"><div class="brand-mark"><svg aria-hidden="true" viewbox="0 0 24 24"><path d="M5 17.5 12 4l7 13.5H5Z" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.8"></path><path d="M8.2 13.5h7.6" stroke="currentColor" stroke-linecap="round" stroke-width="1.6"></path></svg></div><span class="home-brand-name">SVG Studio</span></div>
@@ -10208,7 +10208,8 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
   const PEN_STYLE_KEY='svgStudio.vectorPen.v2';
   const PEN_PRESETS_KEY='svgStudio.penPresets.v1';
   const BRUSH_PRESETS_KEY='svgStudio.brushPresets.v1';
-  let penStyle={color:'#4f78c8',width:10,smoothing:.32,stabilization:.24,pressureSmoothing:.18,tiltSmoothing:.22,preset:'gpen',pressureCurve:.9,pressureSensitivity:1,speedSensitivity:.18,speedCurve:1,taperStart:.34,taperEnd:.58,taperStartLength:.14,taperEndLength:.22,opacity:1,nibAngle:45,useTilt:false,tiltAffectsAngle:true,tiltAffectsWidth:true,tiltSensitivity:.72,symmetryX:false,symmetryY:false,radial:1,eraserSize:28};
+  const DEFAULT_PEN_STYLE=Object.freeze({color:'#4f78c8',width:10,smoothing:.32,stabilization:.24,pressureSmoothing:.18,tiltSmoothing:.22,preset:'gpen',pressureCurve:.9,pressureSensitivity:1,speedSensitivity:.18,speedCurve:1,taperStart:.34,taperEnd:.58,taperStartLength:.14,taperEndLength:.22,opacity:1,nibAngle:45,useTilt:false,tiltAffectsAngle:true,tiltAffectsWidth:true,tiltSensitivity:.72,symmetryX:false,symmetryY:false,radial:1,eraserSize:28});
+  let penStyle={...DEFAULT_PEN_STYLE};
   let activeBrushPresetId='';
   let customBrushPresets=[];
   let symmetryCenterPicking=false;
@@ -13302,6 +13303,15 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
     if(!window.confirm(`「${preset.name}」を削除しますか？`))return;
     customBrushPresets=customBrushPresets.filter(item=>item.id!==preset.id);activeBrushPresetId='';persistBrushPresets();persistPenStyle();showToolOptions();toast('カスタムペンを削除しました');
   }
+  function resetPenSettingsToDefaults(){
+    if(!penSettingsDialogOpen)return false;
+    Object.assign(penStyle,DEFAULT_PEN_STYLE);
+    activeBrushPresetId='';
+    showToolOptions();
+    updatePenSettingsPreview();
+    toast('ペン設定を初期値に戻しました。保存すると反映されます。');
+    return true;
+  }
   function convertAltitudeAzimuthToTilt(altitudeAngle,azimuthAngle){
     const altitude=clampNumber(altitudeAngle,0,Math.PI/2,Math.PI/2),azimuth=clampNumber(azimuthAngle,0,Math.PI*2,0);
     if(altitude<=1e-5){
@@ -15467,6 +15477,7 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
       presetWrap.append(presetName,presetSelect);bar.append(presetWrap);
       addButton('カスタム保存',saveCustomBrushPreset,{dataset:{penAction:'save-preset'}});
       addButton('削除',deleteCustomBrushPreset,{disabled:!activeCustom,dataset:{penAction:'delete-preset'}});
+      const resetDefaultsButton=addButton('初期設定に戻す',resetPenSettingsToDefaults,{dataset:{penAction:'reset-defaults'}});resetDefaultsButton.title='現在のペンスタイルを初期値へ戻します。保存済みカスタムペンや外部入力設定は削除しません。';
       const mixer=document.createElement('details');mixer.className='svgstudio-pen-advanced svgstudio-pen-mixer';
       const mixerSummary=document.createElement('summary');mixerSummary.textContent='複数ペンを組み合わせる';mixer.append(mixerSummary);
       const mixerBody=document.createElement('div');mixerBody.className='svgstudio-pen-advanced-body';
@@ -26902,8 +26913,8 @@ body.dark .v71-audit-count.error strong,body.dark .v71-audit-level.error{color:#
 <script id="svgstudio-v208-v209-core-foundation">
 (()=>{
   'use strict';
-  const BUILD='v295.4.1';
-  const TITLE='SVG Studio v295.4.1 — Width-Stable Vector Pen';
+  const BUILD='v295.4.2';
+  const TITLE='SVG Studio v295.4.2 — Width-Stable Vector Pen';
   const EXPECTED_WORKSPACES=['basic','pen','shape','path','appearance','structure','layout','numeric','transform'];
   const CORE_APIS=['SVGStudioWorkspaceConsolidationAudit','SVGStudioDocumentEngine','SVGStudioProjectBridge','SVGStudioWorkspaceRegistry','SVGStudioPanels','SVGStudioCanvasViewport','SVGStudioGeometricBoolean','SVGStudioBooleanIntegration','SVGStudioDocumentAudit','SVGStudioProductionPreflight','SVGStudioReleaseReadiness','SVGStudioDiagnostics','SVGStudioFramePriority','SVGStudioPenGeometryWorker','SVGStudioPenPreviewRenderer','SVGStudioFramePriorityMonitor','SVGStudioFramePriorityBenchmark','SVGStudioDeviceAdaptivePen','SVGStudioRealDeviceDiagnostics','SVGStudioStabilityRegressionSuite','SVGStudioWorkerLifecycleDiagnostics','SVGStudioBrowserCompatibilityDiagnostics','SVGStudioRuntimeCompatibilityGate','SVGStudioPreviewParityBenchmark','SVGStudioCrossBrowserReportAggregator','SVGStudioPenLogger'];
   const $=selector=>document.querySelector(selector);
@@ -27246,7 +27257,7 @@ body.dark input[type="search"]{color-scheme:dark}
 <script id="svgstudio-v217-device-large-document-audit">
 (()=>{
   'use strict';
-  const BUILD='v295.4.1';
+  const BUILD='v295.4.2';
   const $=selector=>document.querySelector(selector);
   let lastReport=null, running=false;
   const waitTurn=()=>new Promise(resolve=>{
