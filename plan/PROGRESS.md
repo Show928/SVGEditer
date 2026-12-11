@@ -351,3 +351,23 @@ UIの短い描画試験では13 input samples／13 render pointsで、点数は�
 2. raw／corrected／compressedの点数、pressure、実効線幅、プレビュー遅延を比較できる診断を設計する。
 3. 一定筆圧・筆圧変化 fixtureの線幅品質比較を追加する。
 
+
+
+## 2026-12-11 — ペンログ計測定義の確認（着手）
+
+### 読み直した資料・調査範囲
+
+- `plan/PLAN.md`、`plan/PROGRESS.md`、`plan/PEN-QUALITY-PLAN.md` を読み直し、P1先頭タスクの計測定義確認に着手。
+- `index.html` の `SVGStudioPenLogger` と既存テスト構成を確認。
+- 現行計測は `sampleCount`、`eventCount`、`coalescedSampleCount`、`sampleRate`、`interSampleGapMs` の算出経路を対象とする。
+
+### 実装上の制約
+
+- raw入力点・描画ロジックはこの段階で変更しない。既存ログの主要フィールドを互換維持し、計測の意味・除外数を追加フィールドで明示する。
+- 座標、パス、SVG本文、ポインターID、デバイス識別子は追加記録しない。
+- coalesced samplesの取得順・PointerEvent本体との関係は現行動作を変えず、実装で観測できる件数と上限超過を分けて示す。
+- iPad実機検証や実センサーの物理サンプリング周波数を、このコード変更・CIだけで合格扱いにしない。
+
+### 着手時点
+
+- 現時点では計画・進捗MDのみ更新。コード変更・テスト実行はこれから。
