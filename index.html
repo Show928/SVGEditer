@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- SVG Studio v295.4.0: preview and final SVG share quality-compressed samples; pressure noise filtering and smooth vector outlines. -->
+<!-- SVG Studio v295.4.1: shared pen geometry plus explicit sampling, timestamp-gap, and coalesced-sample diagnostics. -->
 <!-- SVG Studio v245: bound long-session UI caches and reset per-document layer state. -->
 <!-- SVG Studio v238: unify projects and management on one page; fold search, filters, sorting, backup and audit into expandable options. -->
 <!-- SVG Studio v174: add conservative straight-segment node simplification with bounded geometric tolerance; do not alter cubic/Bezier-controlled segments. -->
@@ -63,7 +63,7 @@ Keep the three filters: all / recent / favorites, with their accessible tab sema
 <!-- v294.4: test preview DPR clamping, invalid-DPR fallback, and reflected affine acceptance. -->
 <!-- v295 P0: add opt-in bounded profiling for stylus input, preview, geometry worker, and finalization. -->
 <!-- v294.5: compare live SVG preview geometry with final fallback and Worker paths across modern and legacy pen styles. -->
-<meta name="svgstudio-build" content="v295.4.0"/>
+<meta name="svgstudio-build" content="v295.4.1"/>
 <!-- v53: Crash recovery checkpoints, storage-failure handling, and bounded edit-history memory. -->
 <!-- v108: harden IndexedDB connection lifecycle, isolate recovery fallbacks per project, and guard concurrent document saves. -->
 <!-- v111: preserve divergent cross-tab recovery checkpoints; clear only recovery content that is actually saved. -->
@@ -123,7 +123,7 @@ try {
   document.documentElement.dataset.motion = 'on';
 }
 </script>
-<title>SVG Studio v295.4.0 — Width-Stable Vector Pen</title>
+<title>SVG Studio v295.4.1 — Width-Stable Vector Pen</title>
 <style>
 :root{
   color-scheme:light;
@@ -4078,7 +4078,7 @@ body.dark #editorApp .workspace-pinned-item{background:color-mix(in srgb,var(--s
 @media(max-width:520px){.pen-log-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.pen-log-actions .btn{flex:1 1 calc(50% - 6px)}}
 </style>
 </head>
-<body data-svgstudio-build="v295.4.0">
+<body data-svgstudio-build="v295.4.1">
 <div class="home-app is-projects-home" id="homeApp">
 <header class="home-topbar">
 <div class="home-brand"><div class="brand-mark"><svg aria-hidden="true" viewbox="0 0 24 24"><path d="M5 17.5 12 4l7 13.5H5Z" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.8"></path><path d="M8.2 13.5h7.6" stroke="currentColor" stroke-linecap="round" stroke-width="1.6"></path></svg></div><span class="home-brand-name">SVG Studio</span></div>
@@ -26902,8 +26902,8 @@ body.dark .v71-audit-count.error strong,body.dark .v71-audit-level.error{color:#
 <script id="svgstudio-v208-v209-core-foundation">
 (()=>{
   'use strict';
-  const BUILD='v295.4.0';
-  const TITLE='SVG Studio v295.4.0 — Width-Stable Vector Pen';
+  const BUILD='v295.4.1';
+  const TITLE='SVG Studio v295.4.1 — Width-Stable Vector Pen';
   const EXPECTED_WORKSPACES=['basic','pen','shape','path','appearance','structure','layout','numeric','transform'];
   const CORE_APIS=['SVGStudioWorkspaceConsolidationAudit','SVGStudioDocumentEngine','SVGStudioProjectBridge','SVGStudioWorkspaceRegistry','SVGStudioPanels','SVGStudioCanvasViewport','SVGStudioGeometricBoolean','SVGStudioBooleanIntegration','SVGStudioDocumentAudit','SVGStudioProductionPreflight','SVGStudioReleaseReadiness','SVGStudioDiagnostics','SVGStudioFramePriority','SVGStudioPenGeometryWorker','SVGStudioPenPreviewRenderer','SVGStudioFramePriorityMonitor','SVGStudioFramePriorityBenchmark','SVGStudioDeviceAdaptivePen','SVGStudioRealDeviceDiagnostics','SVGStudioStabilityRegressionSuite','SVGStudioWorkerLifecycleDiagnostics','SVGStudioBrowserCompatibilityDiagnostics','SVGStudioRuntimeCompatibilityGate','SVGStudioPreviewParityBenchmark','SVGStudioCrossBrowserReportAggregator','SVGStudioPenLogger'];
   const $=selector=>document.querySelector(selector);
@@ -27246,7 +27246,7 @@ body.dark input[type="search"]{color-scheme:dark}
 <script id="svgstudio-v217-device-large-document-audit">
 (()=>{
   'use strict';
-  const BUILD='v295.4.0';
+  const BUILD='v295.4.1';
   const $=selector=>document.querySelector(selector);
   let lastReport=null, running=false;
   const waitTurn=()=>new Promise(resolve=>{
@@ -30261,8 +30261,9 @@ html[data-frame-priority="on"] #editorApp .canvas-head{--frame-priority-accent:v
     let samples=[];
     try{samples=typeof event.getCoalescedEvents==='function'?event.getCoalescedEvents():[];}catch(_){}
     if(!Array.isArray(samples)||!samples.length)samples=[event];
-    if(samples.length>MAX_SAMPLES_PER_EVENT)samples=samples.slice(-MAX_SAMPLES_PER_EVENT);
-    return samples;
+    const truncatedSampleCount=Math.max(0,samples.length-MAX_SAMPLES_PER_EVENT);
+    if(truncatedSampleCount)samples=samples.slice(-MAX_SAMPLES_PER_EVENT);
+    return {samples,truncatedSampleCount};
   }
   function newStroke(event){
     if(!artboardTarget(event.target))return;
@@ -30270,15 +30271,30 @@ html[data-frame-priority="on"] #editorApp .canvas-head{--frame-priority-accent:v
     if(pointerType!=='pen'&&!state.options.otherPointers)return;
     if(state.activeStrokes.size>=MAX_ACTIVE_STROKES)return;
     const startedAt=perfNow();
-    const stroke={id:++state.strokeSequence,startOrder:state.strokeSequence,pointerType,inputType:pointerType,tool:activeToolName(),startedAt,startedElapsedMs:round(Math.max(0,startedAt-state.startedAt)),lastSampleTime:null,eventCount:0,sampleCount:0,coalescedSampleCount:0,pressureTilt:state.options.pressureTilt,pressureSum:0,pressureCount:0,pressureMin:Infinity,pressureMax:-Infinity,pressureNonZero:0,tiltXMin:Infinity,tiltXMax:-Infinity,tiltXSum:0,tiltYMin:Infinity,tiltYMax:-Infinity,tiltYSum:0,tiltCount:0,tiltPropertyNames:new Set(),tiltSignalObserved:false,twistMin:Infinity,twistMax:-Infinity,twistSum:0,twistCount:0,twistPropertySeen:false,twistSignalObserved:false,gapSum:0,gapCount:0,gapMin:Infinity,gapMax:-Infinity,button:Number.isFinite(event.button)?event.button:null,buttons:Number.isFinite(event.buttons)?event.buttons:null};
+    const stroke={id:++state.strokeSequence,startOrder:state.strokeSequence,pointerType,inputType:pointerType,tool:activeToolName(),startedAt,startedElapsedMs:round(Math.max(0,startedAt-state.startedAt)),lastSampleTime:null,lastSampleTimeSource:null,eventCount:0,sampleCount:0,coalescedSampleCount:0,truncatedSampleCount:0,eventTimestampSamples:0,performanceFallbackSamples:0,eventTimestampMin:Infinity,eventTimestampMax:-Infinity,gapNegativeCount:0,gapLongCount:0,gapSourceChangeCount:0,pressureTilt:state.options.pressureTilt,pressureSum:0,pressureCount:0,pressureMin:Infinity,pressureMax:-Infinity,pressureNonZero:0,tiltXMin:Infinity,tiltXMax:-Infinity,tiltXSum:0,tiltYMin:Infinity,tiltYMax:-Infinity,tiltYSum:0,tiltCount:0,tiltPropertyNames:new Set(),tiltSignalObserved:false,twistMin:Infinity,twistMax:-Infinity,twistSum:0,twistCount:0,twistPropertySeen:false,twistSignalObserved:false,gapSum:0,gapCount:0,gapMin:Infinity,gapMax:-Infinity,button:Number.isFinite(event.button)?event.button:null,buttons:Number.isFinite(event.buttons)?event.buttons:null};
     state.activeStrokes.set(event.pointerId,stroke);sampleEvent(stroke,event,true);
   }
   function sampleEvent(stroke,event,isDown=false){
-    const samples=selectSamples(event);stroke.eventCount++;stroke.coalescedSampleCount+=Math.max(0,samples.length-1);
+    const selection=selectSamples(event),samples=selection.samples;
+    stroke.eventCount++;
+    stroke.coalescedSampleCount+=Math.max(0,samples.length-1);
+    stroke.truncatedSampleCount+=selection.truncatedSampleCount;
     for(const sample of samples){
-      const t=Number.isFinite(sample.timeStamp)?sample.timeStamp:perfNow();
-      if(stroke.lastSampleTime!==null){const gap=t-stroke.lastSampleTime;if(gap>=0&&gap<10000){stroke.gapSum+=gap;stroke.gapCount++;stroke.gapMin=Math.min(stroke.gapMin,gap);stroke.gapMax=Math.max(stroke.gapMax,gap);}}
-      stroke.lastSampleTime=t;stroke.sampleCount++;
+      const hasEventTimestamp=Number.isFinite(sample.timeStamp);
+      const timestampSource=hasEventTimestamp?'event':'performance';
+      const t=hasEventTimestamp?sample.timeStamp:perfNow();
+      if(hasEventTimestamp){stroke.eventTimestampSamples++;stroke.eventTimestampMin=Math.min(stroke.eventTimestampMin,t);stroke.eventTimestampMax=Math.max(stroke.eventTimestampMax,t);}
+      else stroke.performanceFallbackSamples++;
+      if(stroke.lastSampleTime!==null){
+        if(timestampSource!==stroke.lastSampleTimeSource)stroke.gapSourceChangeCount++;
+        else{
+          const gap=t-stroke.lastSampleTime;
+          if(gap>=0&&gap<10000){stroke.gapSum+=gap;stroke.gapCount++;stroke.gapMin=Math.min(stroke.gapMin,gap);stroke.gapMax=Math.max(stroke.gapMax,gap);}
+          else if(gap<0)stroke.gapNegativeCount++;
+          else stroke.gapLongCount++;
+        }
+      }
+      stroke.lastSampleTime=t;stroke.lastSampleTimeSource=timestampSource;stroke.sampleCount++;
       if(!stroke.pressureTilt)continue;
       const pressure=Number(sample.pressure);
       if(within(pressure,0,1)){stroke.pressureSum+=pressure;stroke.pressureCount++;stroke.pressureMin=Math.min(stroke.pressureMin,pressure);stroke.pressureMax=Math.max(stroke.pressureMax,pressure);if(pressure>0)stroke.pressureNonZero++;}
@@ -30304,7 +30320,31 @@ html[data-frame-priority="on"] #editorApp .canvas-head{--frame-priority-accent:v
     const stroke=state.activeStrokes.get(pointerId);if(!stroke)return false;
     state.activeStrokes.delete(pointerId);
     const endedAt=perfNow(),duration=Math.max(0,endedAt-stroke.startedAt),completionOrder=++state.completionSequence;
-    const entry={kind:'stroke',stroke:stroke.id,startOrder:stroke.startOrder,completionOrder,startedAtMs:stroke.startedElapsedMs,endedAtMs:round(Math.max(0,endedAt-state.startedAt)),inputType:stroke.inputType,pointerType:stroke.pointerType,tool:stroke.tool,terminal,eventCount:stroke.eventCount,sampleCount:stroke.sampleCount,coalescedSampleCount:stroke.coalescedSampleCount,durationMs:round(duration),sampleRate:duration>0?round(stroke.sampleCount/(duration/1000)):null,button:stroke.button,buttons:stroke.buttons};
+    const sampleRate=duration>0?round(stroke.sampleCount/(duration/1000)):null;
+    const expectedIntervals=Math.max(0,stroke.sampleCount-1);
+    const excludedIntervals=stroke.gapNegativeCount+stroke.gapLongCount+stroke.gapSourceChangeCount;
+    const reportedCoalescedSampleCount=stroke.coalescedSampleCount+stroke.truncatedSampleCount;
+    const entry={
+      kind:'stroke',stroke:stroke.id,startOrder:stroke.startOrder,completionOrder,
+      startedAtMs:stroke.startedElapsedMs,endedAtMs:round(Math.max(0,endedAt-state.startedAt)),
+      inputType:stroke.inputType,pointerType:stroke.pointerType,tool:stroke.tool,terminal,
+      eventCount:stroke.eventCount,sampleCount:stroke.sampleCount,
+      coalescedSampleCount:stroke.coalescedSampleCount,reportedCoalescedSampleCount,
+      truncatedSampleCount:stroke.truncatedSampleCount,durationMs:round(duration),
+      sampleRate,sampleThroughputHz:sampleRate,
+      sampleRateBasis:'accepted-samples-per-handler-duration',
+      sampleTiming:{
+        expectedIntervals,measuredIntervals:stroke.gapCount,excludedIntervals,
+        excludedNegativeIntervals:stroke.gapNegativeCount,
+        excludedLongIntervals:stroke.gapLongCount,
+        excludedClockSourceTransitions:stroke.gapSourceChangeCount,
+        eventTimestampSamples:stroke.eventTimestampSamples,
+        performanceFallbackSamples:stroke.performanceFallbackSamples,
+        eventTimestampRangeMs:stroke.eventTimestampSamples?round(stroke.eventTimestampMax-stroke.eventTimestampMin):null,
+        truncatedSampleCount:stroke.truncatedSampleCount
+      },
+      button:stroke.button,buttons:stroke.buttons
+    };
     if(stroke.gapCount)entry.interSampleGapMs={min:round(stroke.gapMin),mean:round(stroke.gapSum/stroke.gapCount),max:round(stroke.gapMax),count:stroke.gapCount};
     if(stroke.pressureTilt){
       if(stroke.pressureCount)entry.pressure={min:round(stroke.pressureMin,3),max:round(stroke.pressureMax,3),mean:round(stroke.pressureSum/stroke.pressureCount,3),nonZeroSamples:stroke.pressureNonZero,samples:stroke.pressureCount};
@@ -30358,7 +30398,7 @@ html[data-frame-priority="on"] #editorApp .canvas-head{--frame-priority-accent:v
     state.entries=[];state.bytes=0;state.sequence=0;state.strokeSequence=0;state.completionSequence=0;state.droppedEntries=0;state.startedAt=0;state.startedWallAt=null;state.activeStrokes.clear();if(state.ui?.copyFallback){state.ui.copyFallback.value='';state.ui.copyFallback.hidden=true;}if(state.ui?.copyHint)state.ui.copyHint.hidden=true;refreshUI('ペンログを消去しました。');return true;
   }
   function buildPayload(){
-    return {schema:'svgstudio-pen-log',schemaVersion:2,build:document.querySelector('meta[name="svgstudio-build"]')?.content||'unknown',createdAt:new Date().toISOString(),sessionStartedAt:state.startedWallAt,recordingActive:state.active,entryCount:state.entries.length,droppedEntries:state.droppedEntries,limits:{maxEntries:MAX_ENTRIES,maxBytes:MAX_BYTES},privacy:{coordinates:false,paths:false,svgContent:false,projectNames:false,fileNames:false,pointerIds:false,deviceIdentifiers:false},options:{...state.options},entries:state.entries};
+    return {schema:'svgstudio-pen-log',schemaVersion:2,metricsVersion:1,build:document.querySelector('meta[name="svgstudio-build"]')?.content||'unknown',createdAt:new Date().toISOString(),sessionStartedAt:state.startedWallAt,recordingActive:state.active,entryCount:state.entries.length,droppedEntries:state.droppedEntries,limits:{maxEntries:MAX_ENTRIES,maxBytes:MAX_BYTES},privacy:{coordinates:false,paths:false,svgContent:false,projectNames:false,fileNames:false,pointerIds:false,deviceIdentifiers:false},options:{...state.options},entries:state.entries};
   }
   function serializeLog(){return JSON.stringify(buildPayload(),null,2);}
   function selectFallbackText(text){
