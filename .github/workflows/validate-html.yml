@@ -26,6 +26,8 @@ jobs:
         run: node tests/geometry-worker-browser.test.cjs
       - name: Run editor freehand Worker UI end-to-end tests
         run: node tests/editor-freehand-e2e.test.cjs
+      - name: Run pen logger sampling diagnostics regression tests
+        run: node tests/pen-logger.test.cjs
       - name: Extract inline JavaScript and validate syntax
         shell: bash
         run: |
