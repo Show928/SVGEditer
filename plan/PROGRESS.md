@@ -320,3 +320,34 @@ UIの短い描画試験では13 input samples／13 render pointsで、点数は�
 - このログは入力取得の診断資料であり、描画品質の合格試験ではない。
 - iPad Safari／Apple Pencilの自然イベント、実際の線幅プロファイル、ズーム画質、高解像度描画、Worker自然発火イベントは引き続き未検証。
 
+## 2026-12-11 — 現行計画の簡潔化
+
+### 変更内容
+
+- `plan/PLAN.md` を、現在地・残作業・次の順序・完了条件が一目で分かる構成へ整理。
+- 長い実装経緯や詳細なペン品質仕様は `PROGRESS.md` と `PEN-QUALITY-PLAN.md` に残し、現行計画との重複を削減。
+- 優先順位をP0（iPad実機）／P1（診断計測）／P2（線幅・ズーム品質）／P3（Worker自然イベント・長時間安定性）／Releaseに集約。
+- `main` への直接反映、毎回MD更新、CI／Pages／実機結果の区別、保存版を上書きしないルールを維持。
+
+### 反映
+
+- [x] `plan/PLAN.md` を更新。
+- [x] 現行ビルドv295.4.0と未完了項目を維持。
+- [x] 詳細仕様・ログ分析は `PEN-QUALITY-PLAN.md`、履歴は本ファイルに保持。
+- [x] 新規ブランチを作らず、`main` に直接反映。
+
+### 検証
+
+- [x] GitHubから更新後のPLAN.mdを再取得して内容を確認。
+- [ ] この計画整理コミットを含むCI／Pages結果を確認する。
+
+### コミット
+
+- 計画整理: [167c134](https://github.com/Show928/SVGEditer/commit/167c134b7d10f0ca8557c40b162bbc89fad65258)
+
+### 次の作業
+
+1. `sampleRate` と `interSampleGapMs` の算出定義をコードで確認する。
+2. raw／corrected／compressedの点数、pressure、実効線幅、プレビュー遅延を比較できる診断を設計する。
+3. 一定筆圧・筆圧変化 fixtureの線幅品質比較を追加する。
+
