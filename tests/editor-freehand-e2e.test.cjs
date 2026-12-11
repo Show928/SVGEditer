@@ -1085,6 +1085,86 @@ async function verifyDiagnosticUiAndGeometryParity(page) {
   };
 }
 
+async function verifyPenSettingsResetUi(page) {
+  await page.locator('#tools2d [data-tool="鉛筆"]').click();
+  await page.waitForFunction(() => window.SVGStudioDocumentEngine?.getState?.().tool === '鉛筆', { timeout: 5000 });
+  await page.locator('#svgstudioToolOptions [data-pen-settings-trigger]').click();
+  const dialog = page.locator('#svgstudioPenSettingsPanel');
+  await dialog.waitFor({ state: 'visible', timeout: 5000 });
+
+  const initial = await page.evaluate(() => ({
+    style: JSON.parse(localStorage.getItem('svgStudio.vectorPen.v2') || '{}'),
+    presets: JSON.parse(localStorage.getItem('svgStudio.penPresets.v1') || '[]'),
+    input: JSON.parse(localStorage.getItem('svgStudio.penInputBridge.v1') || '{}'),
+  }));
+  assert.equal(initial.style.color, '#123456');
+  assert.equal(initial.style.width, 31);
+  assert.equal(initial.style.activeBrushPresetId, 'e2e-custom-tilt-nib');
+  assert.equal(initial.presets.length, 3);
+  assert.equal(initial.input.mode, 'external-bridge');
+
+  await dialog.locator('[data-pen-action="reset-defaults"]').click();
+  const draft = await page.evaluate(() => {
+    const panel = document.querySelector('#svgstudioPenSettingsPanel');
+    const basic = panel.querySelector('[data-pen-settings-section="basic"]');
+    const pressure = panel.querySelector('[data-pen-settings-section="pressure"]');
+    return {
+      color: basic.querySelector('input[type="color"]')?.value,
+      width: basic.querySelector('input[type="range"]')?.value,
+      preset: basic.querySelector('select')?.value,
+      pressureCurve: pressure.querySelector('input[type="range"]')?.value,
+      persistedStyle: JSON.parse(localStorage.getItem('svgStudio.vectorPen.v2') || '{}'),
+      presetIds: JSON.parse(localStorage.getItem('svgStudio.penPresets.v1') || '[]').map(item => item.id),
+      input: JSON.parse(localStorage.getItem('svgStudio.penInputBridge.v1') || '{}'),
+    };
+  });
+  assert.equal(draft.color, '#4f78c8', 'Reset must restore the default pen color');
+  assert.equal(draft.width, '10', 'Reset must restore the default pen width');
+  assert.equal(draft.preset, 'builtin:gpen', 'Reset must select the initial G-pen profile');
+  assert.equal(draft.pressureCurve, '0.9', 'Reset must restore the initial pressure curve');
+  assert.equal(draft.persistedStyle.width, 31, 'Reset inside the dialog must remain an uncommitted draft');
+  assert.equal(draft.persistedStyle.activeBrushPresetId, 'e2e-custom-tilt-nib');
+  assert.deepEqual(draft.presetIds, initial.presets.map(item => item.id), 'Saved custom presets must remain intact');
+  assert.equal(draft.input.mode, 'external-bridge', 'External stylus configuration must remain intact');
+
+  await dialog.locator('.pen-settings-cancel').click();
+  await dialog.waitFor({ state: 'hidden', timeout: 5000 });
+  const cancelled = await page.evaluate(() => JSON.parse(localStorage.getItem('svgStudio.vectorPen.v2') || '{}'));
+  assert.equal(cancelled.color, '#123456', 'Cancel must restore the style that was active before opening');
+  assert.equal(cancelled.width, 31, 'Cancel must restore the original width');
+  assert.equal(cancelled.activeBrushPresetId, 'e2e-custom-tilt-nib', 'Cancel must restore the selected custom preset');
+
+  await page.locator('#svgstudioToolOptions [data-pen-settings-trigger]').click();
+  await dialog.waitFor({ state: 'visible', timeout: 5000 });
+  await dialog.locator('[data-pen-action="reset-defaults"]').click();
+  await dialog.locator('.pen-settings-save').click();
+  await dialog.waitFor({ state: 'hidden', timeout: 5000 });
+  const saved = await page.evaluate(() => ({
+    style: JSON.parse(localStorage.getItem('svgStudio.vectorPen.v2') || '{}'),
+    presetIds: JSON.parse(localStorage.getItem('svgStudio.penPresets.v1') || '[]').map(item => item.id),
+    input: JSON.parse(localStorage.getItem('svgStudio.penInputBridge.v1') || '{}'),
+  }));
+  assert.equal(saved.style.color, '#4f78c8');
+  assert.equal(saved.style.width, 10);
+  assert.equal(saved.style.smoothing, .32);
+  assert.equal(saved.style.symmetryX, false);
+  assert.equal(saved.style.symmetryY, false);
+  assert.equal(saved.style.radial, 1);
+  assert.equal(saved.style.eraserSize, 28);
+  assert.equal(saved.style.activeBrushPresetId, '');
+  assert.deepEqual(saved.presetIds, initial.presets.map(item => item.id), 'Saving reset settings must not delete saved custom presets');
+  assert.equal(saved.input.mode, 'external-bridge', 'Saving reset pen style must not reset external input configuration');
+
+  return {
+    scenario: 'custom-pen-reset-defaults',
+    draftReset: true,
+    cancelRestoresOriginal: true,
+    savePersistsDefaults: true,
+    customPresetsPreserved: saved.presetIds.length,
+    externalInputPreserved: true,
+  };
+}
+
 async function runEngine(config, origin, scenarios) {
   const browser = await config.engine.launch({ headless: true, ...config.launchOptions });
   const results = [];
@@ -1128,6 +1208,42 @@ async function runEngine(config, origin, scenarios) {
         await drawThroughUi(page, 'normal');
         const lifecycle = await verifyFreezeResumeRecovery(page);
         results.push({ engine: config.name, scenario: 'freeze-resume-worker-recovery', ...lifecycle });
+      } finally {
+        await context.close();
+      }
+    }
+    {
+      const context = await browser.newContext({
+        viewport: config.viewport || { width: 1280, height: 900 },
+        deviceScaleFactor: config.deviceScaleFactor || 1,
+        hasTouch: Boolean(config.hasTouch),
+      });
+      try {
+        const initialStyle = {
+          color: '#123456', width: 31, smoothing: .11, stabilization: .15,
+          pressureSmoothing: .3, tiltSmoothing: .4, preset: 'calligraphy',
+          pressureCurve: 1.45, pressureSensitivity: .72, speedSensitivity: .65,
+          speedCurve: 1.6, taperStart: .8, taperEnd: .7,
+          taperStartLength: .3, taperEndLength: .4, opacity: .7,
+          nibAngle: 77, useTilt: true, tiltAffectsAngle: false,
+          tiltAffectsWidth: false, tiltSensitivity: .9,
+          symmetryX: true, symmetryY: true, radial: 4, eraserSize: 42,
+          activeBrushPresetId: 'e2e-custom-tilt-nib',
+        };
+        const externalInput = {
+          mode: 'external-bridge',
+          sonarPen: { enabled: false, sourceId: 'sonarpen-audio', pressureMin: 0, pressureMax: 1, pressureCurve: 1, deadZone: .015, invert: false, sampleMaxAgeMs: 140 },
+          tilt: { enabled: true, source: 'external-bridge', sourceId: 'e2e-stylus', prefer: 'tiltXY-only', mapping: 'angle-and-width', sensitivity: .45 },
+        };
+        await context.addInitScript(testInitScript() + `\nlocalStorage.setItem('svgStudio.vectorPen.v2', JSON.stringify(${JSON.stringify(initialStyle)}));\nlocalStorage.setItem('svgStudio.penInputBridge.v1', JSON.stringify(${JSON.stringify(externalInput)}));`);
+        const page = await context.newPage();
+        const pageErrors = [];
+        page.on('pageerror', error => pageErrors.push(error.message));
+        await waitForApplication(page, origin);
+        await createBlankProject(page, 'E2E-' + config.name.replace(/\\W+/g, '-') + '-pen-reset');
+        const reset = await verifyPenSettingsResetUi(page);
+        assert.deepEqual(pageErrors, [], 'Custom pen reset UI must not raise uncaught page errors');
+        results.push({ engine: config.name, ...reset });
       } finally {
         await context.close();
       }
