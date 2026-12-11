@@ -5,15 +5,15 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 const html = fs.readFileSync('index.html', 'utf8');
-assert.match(html, /<title>SVG Studio v295\.4\.0 — Width-Stable Vector Pen<\/title>/,
-  'document title must report the current v295.4.0 release');
-assert.match(html, /<meta name="svgstudio-build" content="v295\.4\.0"\/>/,
-  'build metadata must report v295.4.0');
-assert.match(html, /<body data-svgstudio-build="v295\.4\.0">/,
+assert.match(html, /<title>SVG Studio v295\.4\.1 — Width-Stable Vector Pen<\/title>/,
+  'document title must report the current v295.4.1 release');
+assert.match(html, /<meta name="svgstudio-build" content="v295\.4\.1"\/>/,
+  'build metadata must report v295.4.1');
+assert.match(html, /<body data-svgstudio-build="v295\.4\.1">/,
   'body build metadata must match the release');
-assert.equal((html.match(/const BUILD='v295\.4\.0';/g) || []).length, 2,
+assert.equal((html.match(/const BUILD='v295\.4\.1';/g) || []).length, 2,
   'all runtime audits must use the current build identifier');
-assert.match(html, /const TITLE='SVG Studio v295\.4\.0 — Width-Stable Vector Pen';/,
+assert.match(html, /const TITLE='SVG Studio v295\.4\.1 — Width-Stable Vector Pen';/,
   'the core audit title must match document.title');
 
 
