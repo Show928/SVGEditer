@@ -473,3 +473,24 @@ UIの短い描画試験では13 input samples／13 render pointsで、点数は�
 - [x] 失敗CIの最初の失敗stepを特定。抽出fixtureのDEFAULT_PEN_STYLE依存漏れを修正対象として確認。
 - [ ] 寸法ベースのズームへ変更。
 - [ ] ズーム／DPR回帰テストとGeometry Workerテストfixtureを修正。
+
+
+### v295.4.3 — 実装内容
+
+- [x] 2DアートボードのズームをCSS `scale(zoom)` から、ベース寸法×倍率でlayout width／heightを更新する方式へ変更。
+- [x] 2DアートボードのCSS transformをパン用translateのみに変更。SVG viewBox、path data、座標、履歴は書き換えない。
+- [x] Canvas Settingsの再サイズ時にbase width／heightを更新し、現在のzoomを再適用。
+- [x] `SVGStudioCanvasViewport` にbase寸法設定・表示メトリクスを追加。
+- [x] 全画面モードの2Dアートボードもlayout寸法でfitし、CSS scaleへ戻らないよう変更。3Dシーンのズーム処理は従来方式を維持。
+- [x] Geometry Worker browser test harnessへ `DEFAULT_PEN_STYLE` の依存注入を追加。v295.4.2で見つかったテストfixture欠落を修正。
+- [x] E2Eへ100／200／400／800%のlayout寸法、translation-only transform、viewBox維持テストを追加。Chromium DPR 1／3、WebKit tablet DPR 2で実行する。
+- [x] build metadataとpreview test期待値をv295.4.3へ統一。
+
+### 検証・制約
+
+- [ ] v295.4.3 GitHub Actions一式の成功。
+- [ ] ブラウザーE2Eでのズーム・DPR別テスト成功。
+- [ ] GitHub Pages公開成功。
+- [ ] 実端末（iPad／PC／Android等）・実GPUでの目視検証。
+- HTML/CSS transformのコード上の原因候補を是正したが、特定端末でのぼやけ全てを同原因と断定しない。bitmap画像は元画像の画素数以上に拡大するとぼやける。
+- 実ブラウザーE2EはChromium／WebKitのブラウザー経路・DPR条件を確認するもので、実機Safari／GPUの代替ではない。
