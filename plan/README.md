@@ -11,19 +11,19 @@ SVG Studio の計画書は、このフォルダを唯一の入口として管理
 
 ## 現在の状態
 
-- 現行ビルド: `v295.4.0`
+- 現行ビルド: `v295.4.3`
 - 公開・編集対象: リポジトリルートの `index.html`
 - 作業ブランチ: `main`（直接反映）
-- 現在の最優先: **P0 iPad実機でのキャンセル／Pointer Capture検証**
-- 次点: 実入力ログの計測定義確認、pressure／実効線幅時系列の比較診断、高解像度・ズーム・DPR別の品質比較
+- 現在の最優先: **P0 v295.4.3のズーム／DPR回帰確認と実端末目視**
+- 次点: iPad実機でのcancel／Pointer Capture検証、pressure／実効線幅時系列の比較診断
 
 ## 次の作業（着手順）
 
-1. 実入力ログに記録されたsampleRate／interSampleGapMs／sampleCount等の算出定義と対象母集団をコードで確認する。
-2. 同一fixtureに対するraw／corrected／compressedの点数、pressure／実効線幅profile、プレビュー反映遅延を比較する診断を追加する。座標・パス・SVG本文・デバイス識別子は既定で記録しない。
-3. 一定筆圧・筆圧変化・ピーク・微振動のfixtureで、線幅安定性とピーク保持を評価する。
-4. 640×360／1280×720、zoom 100／200／400／800%、DPR 1／2／3でCanvas／SVG／cache経路の品質を比較する。
-5. iPad Safari + Apple PencilでPointer Capture、cancel／lost-capture、タッチ干渉、線幅安定性、ズーム時の輪郭を実測する。
+1. v295.4.3の100／200／400／800%、DPR 1／2／3、Chromium／WebKitズームE2Eを確認し、GitHub Pages反映を検証する。
+2. iPad Safari／PC／Android等の実端末で拡大時の文字・線・細線・ラスター画像を目視比較する。
+3. 同一fixtureに対するraw／corrected／compressedの点数、pressure／実効線幅profile、プレビュー反映遅延を比較する診断を追加する。座標・パス・SVG本文・デバイス識別子は既定で記録しない。
+4. 一定筆圧・筆圧変化・ピーク・微振動のfixtureで、線幅安定性とピーク保持を評価する。
+5. iPad Safari + Apple PencilでPointer Capture、cancel／lost-capture、タッチ干渉、線幅安定性を実測する。
 6. 本番Geometry Workerの自然発火error／messageerror、実際のfreeze／resume、保存／再読込後の形状を確認する。
 7. 各作業の開始時・完了時にPLANとPROGRESSを更新し、変更内容・検証結果・未解決事項を残す。
 
