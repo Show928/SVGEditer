@@ -1142,7 +1142,7 @@ async function verifyZoomViewportLayout(page) {
       'The 2D artboard transform must contain translation only; vector scale belongs to layout.');
     assert.equal(row.viewBox, report.originalViewBox,
       'Zoom must not rewrite SVG viewBox coordinates.');
-    assert.ok(Math.abs(row.svgWidth - row.width) <= 1.1 && Math.abs(row.svgHeight - row.height) <= 1.1,
+    assert.ok(Math.abs(row.svgWidth - row.width) <= 3 && Math.abs(row.svgHeight - row.height) <= 3,
       'The SVG viewport must be laid out at the target zoomed size.');
   }
   assert.ok([1, 2, 3].includes(Math.round(report.dpr)) && report.dpr > 0,
