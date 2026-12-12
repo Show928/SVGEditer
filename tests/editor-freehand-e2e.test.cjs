@@ -1145,9 +1145,14 @@ async function verifyZoomViewportLayout(page) {
       'The 2D artboard transform must contain translation only; vector scale belongs to layout: ' + JSON.stringify(row));
     assert.equal(row.viewBox, report.originalViewBox,
       'Zoom must not rewrite SVG viewBox coordinates.');
-    assert.ok(Math.abs(row.svgWidth / baseline.svgWidth - scale) < .005 &&
-      Math.abs(row.svgHeight / baseline.svgHeight - scale) < .005,
-      'The inner vector SVG viewport must grow proportionally with the requested zoom: ' + JSON.stringify({ baseline, row }));
+    const fixedInsetWidth = baseline.width - baseline.svgWidth;
+    const fixedInsetHeight = baseline.height - baseline.svgHeight;
+    assert.ok(Math.abs(row.width - row.svgWidth - fixedInsetWidth) <= .25 &&
+      Math.abs(row.height - row.svgHeight - fixedInsetHeight) <= .25,
+      'The inner SVG viewport must fill the artboard content box while preserving its fixed border inset: ' + JSON.stringify({ baseline, row, fixedInsetWidth, fixedInsetHeight }));
+    assert.ok(Math.abs((row.svgWidth + fixedInsetWidth) / (baseline.svgWidth + fixedInsetWidth) - scale) < .005 &&
+      Math.abs((row.svgHeight + fixedInsetHeight) / (baseline.svgHeight + fixedInsetHeight) - scale) < .005,
+      'The inner SVG viewport plus its fixed border inset must scale proportionally: ' + JSON.stringify({ baseline, row, fixedInsetWidth, fixedInsetHeight }));
   }
   assert.ok([1, 2, 3].includes(Math.round(report.dpr)) && report.dpr > 0,
     'The browser must expose a positive devicePixelRatio.');
