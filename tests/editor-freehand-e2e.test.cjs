@@ -1131,19 +1131,23 @@ async function verifyZoomViewportLayout(page) {
     };
   });
 
+  const baseline = report.rows.find(row => row.zoom === 100);
+  assert.ok(baseline && baseline.svgWidth > 0 && baseline.svgHeight > 0,
+    'The baseline SVG viewport must have a measurable layout size.');
   for (const row of report.rows) {
     const scale = row.zoom / 100;
     assert.ok(Math.abs(row.cssWidth - report.baseWidth * scale) <= 1.1,
-      'The artboard layout width must track the requested zoom instead of being compositor-scaled.');
+      'The artboard layout width must track the requested zoom instead of being compositor-scaled: ' + JSON.stringify(row));
     assert.ok(Math.abs(row.cssHeight - report.baseHeight * scale) <= 1.1,
-      'The artboard layout height must track the requested zoom instead of being compositor-scaled.');
+      'The artboard layout height must track the requested zoom instead of being compositor-scaled: ' + JSON.stringify(row));
     assert.ok(Math.abs(row.transformA - 1) < 1e-6 && Math.abs(row.transformD - 1) < 1e-6 &&
       Math.abs(row.transformB) < 1e-6 && Math.abs(row.transformC) < 1e-6,
-      'The 2D artboard transform must contain translation only; vector scale belongs to layout.');
+      'The 2D artboard transform must contain translation only; vector scale belongs to layout: ' + JSON.stringify(row));
     assert.equal(row.viewBox, report.originalViewBox,
       'Zoom must not rewrite SVG viewBox coordinates.');
-    assert.ok(Math.abs(row.svgWidth - row.width) <= 3 && Math.abs(row.svgHeight - row.height) <= 3,
-      'The SVG viewport must be laid out at the target zoomed size.');
+    assert.ok(Math.abs(row.svgWidth / baseline.svgWidth - scale) < .005 &&
+      Math.abs(row.svgHeight / baseline.svgHeight - scale) < .005,
+      'The inner vector SVG viewport must grow proportionally with the requested zoom: ' + JSON.stringify({ baseline, row }));
   }
   assert.ok([1, 2, 3].includes(Math.round(report.dpr)) && report.dpr > 0,
     'The browser must expose a positive devicePixelRatio.');
