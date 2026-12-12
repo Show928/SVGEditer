@@ -391,3 +391,14 @@ v295.4.0のCI fixtureにおける点数削減率や320×180品質値は、今回
 | `sampleTiming.truncatedSampleCount` | 上限で除外した件数（top-levelとの重複表示）。 |
 
 `expectedIntervals = measuredIntervals + excludedIntervals` を回帰テストで検証する。座標・パス・SVG本文・pointerId・device識別子は引き続き記録しない。診断はstroke単位の集約値であり、per-sample pressure／実効線幅／preview lagの時系列計測は次段階に残る。
+
+
+## 15. 2026-12-12 — 端末別ズーム画質のコード修正
+
+- 従来の2DズームはHTML `#artboard` 全体にCSS `scale()` を適用していた。ブラウザー／GPUが合成レイヤーを低解像度で保持・再利用する経路が、端末差のあるぼやけの有力候補。
+- v295.4.3では `sizeArtboard()` が計算した倍率前寸法をdatasetへ保持し、zoom倍率を掛けた実layout width／heightを設定する。CSS transformはtranslateによるパンだけに変更。
+- SVGのviewBox・パス座標・ストロークgeometryは変更しない。高倍率でのSVG再描画をブラウザーのレイアウト／ペイント経路へ委ねる。
+- Canvas Settingsによる再サイズとFullscreen fitもbase sizeを同期させ、2D artboardへscale transformを再適用しないようにした。3D sceneの変換は対象外。
+- ライブペンWorkerのOffscreenCanvasは別経路。既存のDPR backing-store設定とadaptive qualityは変更していない。
+- 新しいE2Eは100／200／400／800%、Chromium DPR1／3、WebKit DPR2でlayout寸法・translation-only transform・viewBox保持を確認する。実機GPU・iPad Safariの合格判定は別途実施する。
+- ラスター画像の拡大は元画像の画素数に依存し、この変更で元解像度以上の情報は生成できない。
