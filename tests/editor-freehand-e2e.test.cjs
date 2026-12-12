@@ -1085,6 +1085,78 @@ async function verifyDiagnosticUiAndGeometryParity(page) {
   };
 }
 
+async function verifyZoomViewportLayout(page) {
+  const report = await page.evaluate(async () => {
+    const board = document.getElementById('artboard');
+    const svg = board?.querySelector(':scope > svg:not(.svgstudio-selection-overlay):not(.svgstudio-canvas-assist)');
+    const viewport = window.SVGStudioCanvasViewport;
+    if (!board || !svg || !viewport?.zoomTo) throw new Error('The 2D vector viewport is unavailable.');
+    const baseWidth = Number(board.dataset.svgstudioZoomBaseWidth);
+    const baseHeight = Number(board.dataset.svgstudioZoomBaseHeight);
+    if (!(baseWidth > 0 && baseHeight > 0)) throw new Error('The base artboard dimensions were not registered.');
+    const originalViewBox = svg.getAttribute('viewBox');
+    const rows = [];
+    for (const zoom of [100, 200, 400, 800]) {
+      viewport.zoomTo(zoom, null, null, false);
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const rect = board.getBoundingClientRect();
+      const style = getComputedStyle(board);
+      const matrix = style.transform === 'none' ? new DOMMatrix() : new DOMMatrix(style.transform);
+      const svgRect = svg.getBoundingClientRect();
+      rows.push({
+        zoom,
+        width: rect.width,
+        height: rect.height,
+        cssWidth: Number.parseFloat(style.width),
+        cssHeight: Number.parseFloat(style.height),
+        svgWidth: svgRect.width,
+        svgHeight: svgRect.height,
+        transformA: matrix.a,
+        transformB: matrix.b,
+        transformC: matrix.c,
+        transformD: matrix.d,
+        transformE: matrix.e,
+        transformF: matrix.f,
+        viewBox: svg.getAttribute('viewBox'),
+      });
+    }
+    viewport.setPan(0, 0, false);
+    viewport.zoomTo(100, null, null, false);
+    return {
+      baseWidth,
+      baseHeight,
+      dpr: Number(window.devicePixelRatio) || 1,
+      originalViewBox,
+      rows,
+    };
+  });
+
+  for (const row of report.rows) {
+    const scale = row.zoom / 100;
+    assert.ok(Math.abs(row.cssWidth - report.baseWidth * scale) <= 1.1,
+      'The artboard layout width must track the requested zoom instead of being compositor-scaled.');
+    assert.ok(Math.abs(row.cssHeight - report.baseHeight * scale) <= 1.1,
+      'The artboard layout height must track the requested zoom instead of being compositor-scaled.');
+    assert.ok(Math.abs(row.transformA - 1) < 1e-6 && Math.abs(row.transformD - 1) < 1e-6 &&
+      Math.abs(row.transformB) < 1e-6 && Math.abs(row.transformC) < 1e-6,
+      'The 2D artboard transform must contain translation only; vector scale belongs to layout.');
+    assert.equal(row.viewBox, report.originalViewBox,
+      'Zoom must not rewrite SVG viewBox coordinates.');
+    assert.ok(Math.abs(row.svgWidth - row.width) <= 1.1 && Math.abs(row.svgHeight - row.height) <= 1.1,
+      'The SVG viewport must be laid out at the target zoomed size.');
+  }
+  assert.ok([1, 2, 3].includes(Math.round(report.dpr)) && report.dpr > 0,
+    'The browser must expose a positive devicePixelRatio.');
+  return {
+    scenario: 'vector-zoom-layout-stability',
+    dpr: report.dpr,
+    testedZooms: report.rows.map(row => row.zoom),
+    baseSize: [Number(report.baseWidth.toFixed(2)), Number(report.baseHeight.toFixed(2))],
+    scaleTransformRemoved: true,
+    viewBoxPreserved: true,
+  };
+}
+
 async function verifyPenSettingsResetUi(page) {
   await page.locator('#tools2d [data-tool="鉛筆"]').click();
   await page.waitForFunction(() => window.SVGStudioDocumentEngine?.getState?.().tool === '鉛筆', { timeout: 5000 });
@@ -1194,6 +1266,45 @@ async function runEngine(config, origin, scenarios) {
           const switching = await verifySaveWaitsForFinalizationAndProjectSwitch(page, projectId);
           results.push({ engine: config.name, scenario: 'save-wait-and-project-switch', ...switching });
         }
+      } finally {
+        await context.close();
+      }
+    }
+    {
+      const context = await browser.newContext({
+        viewport: config.viewport || { width: 1280, height: 900 },
+        deviceScaleFactor: config.deviceScaleFactor || 1,
+        hasTouch: Boolean(config.hasTouch),
+      });
+      try {
+        await context.addInitScript(testInitScript());
+        const page = await context.newPage();
+        const pageErrors = [];
+        page.on('pageerror', error => pageErrors.push(error.message));
+        await waitForApplication(page, origin);
+        await createBlankProject(page, 'E2E-' + config.name.replace(/\\W+/g, '-') + '-zoom-layout');
+        const zoom = await verifyZoomViewportLayout(page);
+        assert.deepEqual(pageErrors, [], 'The zoomed vector artboard must not raise uncaught page errors');
+        results.push({ engine: config.name, ...zoom });
+      } finally {
+        await context.close();
+      }
+    }
+    if (config.name === 'Chromium') {
+      const context = await browser.newContext({
+        viewport: { width: 1280, height: 900 },
+        deviceScaleFactor: 3,
+      });
+      try {
+        await context.addInitScript(testInitScript());
+        const page = await context.newPage();
+        const pageErrors = [];
+        page.on('pageerror', error => pageErrors.push(error.message));
+        await waitForApplication(page, origin);
+        await createBlankProject(page, 'E2E-Chromium-DPR3-zoom-layout');
+        const zoom = await verifyZoomViewportLayout(page);
+        assert.deepEqual(pageErrors, [], 'The DPR 3 zoomed vector artboard must not raise uncaught page errors');
+        results.push({ engine: 'Chromium DPR 3', ...zoom });
       } finally {
         await context.close();
       }
