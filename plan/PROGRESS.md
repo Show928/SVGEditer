@@ -445,3 +445,31 @@ UIの短い描画試験では13 input samples／13 render pointsで、点数は�
 - [ ] E2EのChromium／WebKit設定ダイアログ操作が成功。
 - [ ] GitHub Pages公開結果。
 - ストローク生成、筆圧補正、圧縮、Worker、SVG path生成ロジックは変更していない。
+
+
+## 2026-12-12 — 端末別ズーム画質の調査・安定化（着手）
+
+### 調査対象・コード上の所見
+
+- 2Dズームは `applyCanvasTransform()` がHTML要素 `#artboard` 全体へ `translate(...) scale(zoom/100)` を適用している。子のSVGはベクターだが、祖先HTML要素のCSS transformによってブラウザーが合成レイヤーを拡大再利用する場合、再ラスタライズのタイミング・品質がブラウザー／GPU／端末に依存し、拡大中または表示後にぼやける要因となり得る。
+- `#canvasArea` は `display:grid; place-items:center; overflow:hidden`。アートボード寸法は `sizeArtboard()` がSVG viewBoxから計算し、幅・高さをCSS指定している。したがって、倍率をCSS scaleで表す必要はなく、基準幅・高さへzoom倍率を掛けたレイアウト寸法で表示し、translateはパン専用にできる。
+- SVGのviewBox・オブジェクト座標は変更せず、レイアウト寸法を変更する方式ならSVGのベクター性を維持し、ブラウザーに表示倍率での再描画を促せる。
+- `devicePixelRatio` に応じた `penPreviewQualityScale`／Adaptive Pen Quality Controllerは、ライブペンストロークのOffscreenCanvasプレビューに対する処理品質制御。完成済みアートボード全体のズーム品質制御とは別で、最終SVGを意図的に低解像度化するものではない。
+- ライブペンWorker previewは独立Canvasで、現在の表示矩形とDPRからbacking store寸法を求める。これは描画中の一時プレビューに限った経路として、2Dアートボードのズーム変更とは分離する。
+- GitHub Actions run #193（48795287316）と#196（48795524411）は、Geometry Worker browser integration stepで失敗し後続をskip。v295.4.2では `penStyle` を `DEFAULT_PEN_STYLE` 展開へ変更したが、同テストの抽出fixtureは旧来の単独 `penStyle` 宣言しか含まず、DEFAULT_PEN_STYLE依存を注入していない。テストハーネスの依存欠落を修正し、画質変更と独立にCIを復旧する。
+
+### 実装方針
+
+- `sizeArtboard()` が計算した幅・高さを倍率前のbase寸法として保持し、`applyCanvasTransform()` がbase寸法×zoomを設定する。CSS transformはtranslateだけにする。
+- ズームの基準点、パン、Fit／実寸切替、Canvas Settingsによる再サイズ、プロジェクト切替、全画面モードとの整合性を保つ。
+- CSS width／height transitionによる追従遅れを評価し、拡大表示での再描画が遅延しない設定へ調整する。
+- 2D描画SVGのviewBox・path data・historyを変更しない。画像要素は元画像の画素数を超えて拡大すればぼやけるため、ベクター拡大改善とラスター素材の限界を区別する。
+- 表示品質テストは同じSVG fixtureを用い、倍率100／200／400／800%、DPR1／2／3、Chromium／WebKitを比較。テストで確認できるのはブラウザー描画経路であり、実機GPU・iPad Safariの最終合格は別にする。
+
+### 着手時点
+
+- [x] mainのPLAN／PROGRESS／PEN-QUALITY-PLANを確認。
+- [x] ズームCSS transform、基準アートボードサイズ、SVG viewBox、DPR／プレビュー品質制御を追跡。
+- [x] 失敗CIの最初の失敗stepを特定。抽出fixtureのDEFAULT_PEN_STYLE依存漏れを修正対象として確認。
+- [ ] 寸法ベースのズームへ変更。
+- [ ] ズーム／DPR回帰テストとGeometry Workerテストfixtureを修正。
