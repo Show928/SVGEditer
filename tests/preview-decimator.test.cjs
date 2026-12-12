@@ -6,9 +6,9 @@ const vm = require('node:vm');
 
 const html = fs.readFileSync('index.html', 'utf8');
 assert.match(html, /<title>SVG Studio v295\.4\.2 — Width-Stable Vector Pen<\/title>/,
-  'document title must report the current v295.4.2 release');
+  'document title must report the current v295.4.3 release');
 assert.match(html, /<meta name="svgstudio-build" content="v295\.4\.2"\/>/,
-  'build metadata must report v295.4.2');
+  'build metadata must report v295.4.3');
 assert.match(html, /<body data-svgstudio-build="v295\.4\.2">/,
   'body build metadata must match the release');
 assert.equal((html.match(/const BUILD='v295\.4\.2';/g) || []).length, 2,
