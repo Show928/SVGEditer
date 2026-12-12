@@ -69,6 +69,7 @@ function extractSingleLineDeclaration(keyword, name) {
 const helpers = [
   extractSingleLineDeclaration('const', 'clampNumber'),
   extractSingleLineDeclaration('const', 'fmtPath'),
+  extractSingleLineDeclaration('const', 'DEFAULT_PEN_STYLE'),
   extractSingleLineDeclaration('let', 'penStyle'),
   extractFunction('smoothFreehandPoints'),
   extractFunction('pencilPathData'),
