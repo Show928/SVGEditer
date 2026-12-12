@@ -494,3 +494,14 @@ UIの短い描画試験では13 input samples／13 render pointsで、点数は�
 - [ ] 実端末（iPad／PC／Android等）・実GPUでの目視検証。
 - HTML/CSS transformのコード上の原因候補を是正したが、特定端末でのぼやけ全てを同原因と断定しない。bitmap画像は元画像の画素数以上に拡大するとぼやける。
 - 実ブラウザーE2EはChromium／WebKitのブラウザー経路・DPR条件を確認するもので、実機Safari／GPUの代替ではない。
+
+
+### v295.4.3 検証の追加記録（2026-12-12）
+
+- [x] GitHub Actions run #204（48935321439）全工程成功。Geometry Worker browser integration 14シナリオ（Chromium／WebKit）成功。Freehand UI E2E 23シナリオ成功。ペンログ計測、inline JS構文、圧縮、Worker lifecycle回帰テストも成功。
+- [x] E2Eのズーム確認結果：Chromium DPR 1／3、WebKit tablet viewport DPR 2で、100／200／400／800%を検査。アートボード幅・高さが倍率に追従し、2D transformにscale成分がなく、SVG viewBoxは不変。全テスト成功。
+- [x] 同E2E内でカスタムペン初期化（draft／キャンセル／保存／プリセット維持／外部入力維持）も成功。
+- [ ] 追加検証run #210（48935598780）：内部SVG領域の倍率比を、固定2pxの外枠差と分離して検査中。前段run #209（48935441395）はテストが枠線差を誤って倍率差と扱ったためE2E step失敗。アプリ側のGeometry Worker 14シナリオは成功。
+- [ ] GitHub Pagesの公開反映確認。
+- [ ] 実iPad Safari／実GPU／PC／Android端末での目視確認。PlaywrightのDPR指定・WebKit tablet viewportは実機検証ではない。
+
